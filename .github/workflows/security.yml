@@ -14,31 +14,31 @@ jobs:
       contents: read
       pull-requests: read
       security-events: write
-    uses: LeilaoMi/security-workflows/.github/workflows/gitleaks.yml@6e73d69a8a3aa4ff715388f5f8c53add8f1c57b8 # v4
+    uses: LeilaoMi/security-workflows/.github/workflows/gitleaks.yml@9a7caf1858763e57a9796ec3be8f3be6db887bec # v5
   semgrep:
     permissions:
       contents: read
       security-events: write
-    uses: LeilaoMi/security-workflows/.github/workflows/semgrep.yml@6e73d69a8a3aa4ff715388f5f8c53add8f1c57b8 # v4
+    uses: LeilaoMi/security-workflows/.github/workflows/semgrep.yml@9a7caf1858763e57a9796ec3be8f3be6db887bec # v5
   trivy:
     permissions:
       contents: read
       security-events: write
-    uses: LeilaoMi/security-workflows/.github/workflows/trivy.yml@6e73d69a8a3aa4ff715388f5f8c53add8f1c57b8 # v4
+    uses: LeilaoMi/security-workflows/.github/workflows/trivy.yml@9a7caf1858763e57a9796ec3be8f3be6db887bec # v5
   zizmor:
     permissions:
       contents: read
       security-events: write
       actions: read
-    uses: LeilaoMi/security-workflows/.github/workflows/zizmor.yml@6e73d69a8a3aa4ff715388f5f8c53add8f1c57b8 # v4
+    uses: LeilaoMi/security-workflows/.github/workflows/zizmor.yml@9a7caf1858763e57a9796ec3be8f3be6db887bec # v5
   dependency-review:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
       pull-requests: write
-    uses: LeilaoMi/security-workflows/.github/workflows/dependency-review.yml@6e73d69a8a3aa4ff715388f5f8c53add8f1c57b8 # v4
+    uses: LeilaoMi/security-workflows/.github/workflows/dependency-review.yml@9a7caf1858763e57a9796ec3be8f3be6db887bec # v5
   lint:
-    uses: LeilaoMi/security-workflows/.github/workflows/lint.yml@6e73d69a8a3aa4ff715388f5f8c53add8f1c57b8 # v4
+    uses: LeilaoMi/security-workflows/.github/workflows/lint.yml@9a7caf1858763e57a9796ec3be8f3be6db887bec # v5
     with:
       ruff: true
       basedpyright: true
