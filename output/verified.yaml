@@ -2,40 +2,15 @@ mixed-port: 7890
 allow-lan: false
 mode: rule
 proxies:
-- name: 🇨🇦 [322.2ms +/-1ms] vless-2074188243
-  server: 66.70.179.198
-  port: 2053
-  type: vless
-  uuid: 54e63e71-e69e-4955-ad51-20b8dcb23587
-  udp: true
-  tls: true
-  servername: www.google.com
-  skip-cert-verify: true
-  reality-opts:
-    public-key: M4KMy1H25lBtgDaONRFg-p9bdDieF8a_8EruTljF5yU
-    short-id: d9706edfd06bbdd1
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-- name: 🇺🇸 [367.4ms +/-3ms] vless-2041509421
-  server: 172.235.50.209
+- name: '[292.3ms +/-11ms] http-172.64.68.89'
+  server: 172.64.68.89
   port: 443
-  type: vless
-  uuid: 1d53bb9d-5c26-4706-b067-a09df0d22578
-  udp: true
+  type: http
+  username: 'null'
+  password: 'null'
   tls: true
-  servername: itunes.apple.com
   skip-cert-verify: true
-  reality-opts:
-    public-key: eHN-Pl9ZQX_SHlIYSUWV-YF4BHDo2d2zKRC4FPF-HTU
-    short-id: 0c2ca327
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇺🇸 [378.5ms +/-1ms] vless-2041509423
+- name: 🇺🇸 [383.8ms +/-4ms] vless-2041509423
   server: 172.235.32.253
   port: 443
   type: vless
@@ -54,27 +29,67 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: '[255.1ms +/-2ms] http-172.64.68.89'
-  server: 172.64.68.89
-  port: 443
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: '[265.5ms +/-0ms] http-172.64.69.89'
+- name: '[336.0ms +/-3ms] http-172.64.69.89'
   server: 172.64.69.89
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[373.6ms +/-4ms] http-206.223.183.13'
-  server: 206.223.183.13
+- name: 🇺🇸 [381.2ms +/-2ms] vless-2069744537
+  server: 172.236.241.130
   port: 443
+  type: vless
+  uuid: 21117a67-21c2-4e2a-ba8f-bc49e23b0ae8
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  skip-cert-verify: true
+  reality-opts:
+    public-key: ibi0jOH5SfYhh7ycxdBrqq5oN4ajN3-dNiHKWC2VYWs
+    short-id: 51ecfe9e
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers: {}
+- name: 🇺🇸 [431.6ms +/-3ms] vless-2085040240
+  server: 172.235.51.71
+  port: 443
+  type: vless
+  uuid: 3c17ead6-201a-4fba-8246-6327b911a1be
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  skip-cert-verify: true
+  reality-opts:
+    public-key: rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8
+    short-id: 4bf84b30
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers: {}
+- name: '[308.2ms +/-11ms] http-149.102.227.91'
+  server: 149.102.227.91
+  port: 9443
   type: http
   tls: true
   skip-cert-verify: true
-- name: 🇯🇵 [536.5ms +/-2ms] vless-2069911775
+- name: 🇳🇱 [353.7ms +/-1ms] vless-2096280725
+  server: 131.123.31.161
+  port: 443
+  type: vless
+  uuid: 7a23916f-217d-4121-af44-b6f0f9ee31a6
+  udp: true
+  tls: true
+  servername: assets.mediahubcorp.uk
+  skip-cert-verify: true
+  network: grpc
+  grpc-opts:
+    grpc-service-name: media.v2.ObjectService
+- name: 🇯🇵 [552.5ms +/-3ms] vless-2069911775
   server: 139.162.91.182
   port: 443
   type: vless
@@ -93,67 +108,7 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: 🇯🇵 [545.5ms +/-1ms] vless-2041509429
-  server: 172.105.197.24
-  port: 443
-  type: vless
-  uuid: 81f4e114-5a60-41b5-9038-8d742380c84f
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  skip-cert-verify: true
-  reality-opts:
-    public-key: EfNOl6-YAuW-WSg7Op-1YOqKZV9emIuLwH8YPhzc7ms
-    short-id: 772bef67
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇯🇵 [536.2ms +/-2ms] vless-2041509420
-  server: 139.162.91.137
-  port: 443
-  type: vless
-  uuid: 5e6575a1-459c-4077-ac3d-92dea966ad7c
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  skip-cert-verify: true
-  reality-opts:
-    public-key: 4LfX16VwHkHQzoZ04o2VnO85N1o_Y8OcoJwfYdfaIGw
-    short-id: 0c0c806b
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇮🇹 [459.9ms +/-0ms] vless-2074057420
-  server: 217.60.57.76
-  port: 8443
-  type: vless
-  uuid: d6f86ea2-e932-4ee8-aa54-e5203d42c173
-  udp: true
-  flow: xtls-rprx-vision
-  tls: true
-  servername: glyphs.larchstatic.com
-  skip-cert-verify: true
-  reality-opts:
-    public-key: 17-fqcIIoH1zjdxdokN-V7uOGx4aHzggiApZKyLXqQM
-    short-id: c41e35299956dfb4
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-- name: 🇮🇹 [484.6ms +/-2ms] shadowsocks-1875023019
-  server: 202.50.253.63
-  port: 19999
-  type: ss
-  cipher: aes-256-gcm
-  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
-  udp: true
-- name: 🇯🇵 [626.8ms +/-2ms] vless-2050889348
+- name: 🇯🇵 [563.6ms +/-3ms] vless-2050889348
   server: 139.162.91.247
   port: 443
   type: vless
@@ -172,81 +127,191 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: '[331.0ms +/-2ms] http-138.199.35.220'
-  server: 138.199.35.220
-  port: 9002
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: 🇮🇹 [493.2ms +/-43ms] shadowsocks-1875023048
-  server: 202.50.253.72
+- name: 🇮🇹 [483.6ms +/-1ms] shadowsocks-1875023009
+  server: 202.50.253.27
   port: 19999
   type: ss
   cipher: aes-256-gcm
   password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
   udp: true
-- name: '[429.3ms +/-3ms] http-149.102.227.91'
-  server: 149.102.227.91
-  port: 9443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: 🇮🇹 [524.7ms +/-1ms] shadowsocks-1875023007
-  server: 202.50.253.45
-  port: 19999
-  type: ss
-  cipher: aes-256-gcm
-  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
-  udp: true
-- name: '[421.6ms +/-1ms] http-138.199.35.212'
-  server: 138.199.35.212
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[326.1ms +/-1ms] http-149.88.21.129'
-  server: 149.88.21.129
+- name: 🇯🇵 [566.1ms +/-1ms] vless-2041509420
+  server: 139.162.91.137
   port: 443
+  type: vless
+  uuid: 5e6575a1-459c-4077-ac3d-92dea966ad7c
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  skip-cert-verify: true
+  reality-opts:
+    public-key: 4LfX16VwHkHQzoZ04o2VnO85N1o_Y8OcoJwfYdfaIGw
+    short-id: 0c0c806b
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: 🇮🇹 [475.4ms +/-1ms] shadowsocks-1875023050
+  server: 202.50.253.36
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: 🇯🇵 [570.9ms +/-17ms] vless-2041509429
+  server: 172.105.197.24
+  port: 443
+  type: vless
+  uuid: 81f4e114-5a60-41b5-9038-8d742380c84f
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  skip-cert-verify: true
+  reality-opts:
+    public-key: EfNOl6-YAuW-WSg7Op-1YOqKZV9emIuLwH8YPhzc7ms
+    short-id: 772bef67
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: '[395.4ms +/-5ms] http-138.199.35.197'
+  server: 138.199.35.197
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: 🇮🇹 [485.0ms +/-3ms] shadowsocks-1875022929
+- name: 🇮🇹 [548.6ms +/-0ms] shadowsocks-1875022929
   server: 202.50.253.90
   port: 19999
   type: ss
   cipher: aes-256-gcm
   password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
   udp: true
-- name: '[462.9ms +/-1ms] http-34.249.214.108'
-  server: 34.249.214.108
-  port: 443
+- name: 🇮🇹 [494.4ms +/-0ms] shadowsocks-1875023048
+  server: 202.50.253.72
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: 🇮🇹 [492.2ms +/-2ms] shadowsocks-1875023019
+  server: 202.50.253.63
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: '[424.6ms +/-11ms] http-138.199.35.195'
+  server: 138.199.35.195
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[332.6ms +/-2ms] 4Jadi-fa1d0dd7b3'
-  server: 172.64.148.69
-  port: 443
-  type: vless
-  uuid: b789f9f2-4c24-49f5-8c8d-d023b8777f3f
-  udp: true
-  tls: true
-  servername: senflarelink-node-h4pioc.pages.dev
-  skip-cert-verify: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /flow=
-    headers:
-      Host: senflarelink-node-h4pioc.pages.dev
-- name: '[534.6ms +/-0ms] http-38.95.111.226'
+- name: '[480.1ms +/-4ms] http-38.95.111.226'
   server: 38.95.111.226
   port: 9443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[354.3ms +/-0ms] vless-2089233547'
+- name: 🇮🇹 [525.1ms +/-1ms] shadowsocks-1875023031
+  server: 202.50.253.99
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: '[328.1ms +/-9ms] http-149.88.21.129'
+  server: 149.88.21.129
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: 🇮🇹 [531.3ms +/-3ms] shadowsocks-1875022975
+  server: 202.50.253.81
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: '[402.6ms +/-19ms] http-138.199.35.219'
+  server: 138.199.35.219
+  port: 9002
+  type: http
+  username: 'null'
+  password: 'null'
+  tls: true
+  skip-cert-verify: true
+- name: '[459.7ms +/-0ms] http-138.199.35.206'
+  server: 138.199.35.206
+  port: 9002
+  type: http
+  username: 'null'
+  password: 'null'
+  tls: true
+  skip-cert-verify: true
+- name: 🇮🇹 [559.8ms +/-0ms] shadowsocks-1875022946
+  server: 202.50.253.54
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: '[501.9ms +/-3ms] http-158.173.154.4'
+  server: 158.173.154.4
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[549.9ms +/-4ms] http-149.36.51.129'
+  server: 149.36.51.129
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[506.0ms +/-11ms] http-84.17.47.147'
+  server: 84.17.47.147
+  port: 9002
+  type: http
+  username: 'null'
+  password: 'null'
+  tls: true
+  skip-cert-verify: true
+- name: '[508.8ms +/-27ms] http-149.36.50.1'
+  server: 149.36.50.1
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[512.9ms +/-7ms] http-158.173.154.5'
+  server: 158.173.154.5
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[568.0ms +/-0ms] http-37.120.233.50'
+  server: 37.120.233.50
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[510.6ms +/-18ms] http-84.17.47.148'
+  server: 84.17.47.148
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[518.3ms +/-14ms] http-158.173.154.1'
+  server: 158.173.154.1
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[355.1ms +/-13ms] vless-2093118422'
   server: assets.mediahubcorp.uk
   port: 443
   type: vless
@@ -255,54 +320,62 @@ proxies:
   tls: true
   servername: assets.mediahubcorp.uk
   skip-cert-verify: true
-  client-fingerprint: firefox
   network: grpc
   grpc-opts:
     grpc-service-name: media.v2.ObjectService
-- name: '[503.7ms +/-2ms] http-18.200.158.139'
-  server: 18.200.158.139
+- name: '[589.9ms +/-4ms] http-212.102.63.31'
+  server: 212.102.63.31
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[501.0ms +/-0ms] http-158.173.154.4'
-  server: 158.173.154.4
-  port: 9002
-  type: http
+- name: 🇺🇸 [523.7ms +/-252ms] vless-2041509421
+  server: 172.235.50.209
+  port: 443
+  type: vless
+  uuid: 1d53bb9d-5c26-4706-b067-a09df0d22578
+  udp: true
   tls: true
+  servername: itunes.apple.com
   skip-cert-verify: true
-- name: '[504.8ms +/-1ms] http-158.173.154.1'
-  server: 158.173.154.1
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[504.7ms +/-5ms] http-158.173.154.5'
-  server: 158.173.154.5
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[525.2ms +/-3ms] http-84.17.47.124'
+  reality-opts:
+    public-key: eHN-Pl9ZQX_SHlIYSUWV-YF4BHDo2d2zKRC4FPF-HTU
+    short-id: 0c2ca327
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: '[597.1ms +/-1ms] http-84.17.47.124'
   server: 84.17.47.124
   port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[530.6ms +/-1ms] http-84.17.47.146'
-  server: 84.17.47.146
-  port: 9002
+- name: '[633.6ms +/-2ms] http-149.88.27.46'
+  server: 149.88.27.46
+  port: 9443
   type: http
-  username: 'null'
-  password: 'null'
   tls: true
   skip-cert-verify: true
-- name: '[527.0ms +/-1ms] http-84.17.47.147'
-  server: 84.17.47.147
+- name: '[664.4ms +/-15ms] http-146.70.123.98'
+  server: 146.70.123.98
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[655.2ms +/-7ms] http-152.233.16.174'
+  server: 152.233.16.174
+  port: 9443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[660.0ms +/-19ms] http-84.17.47.125'
+  server: 84.17.47.125
   port: 9002
   type: http
-  username: 'null'
-  password: 'null'
   tls: true
   skip-cert-verify: true
 proxy-groups:
@@ -314,118 +387,151 @@ proxy-groups:
   - 🇮🇹 其他
   - 🇯🇵 日本
   - 🇺🇸 美国
-  - 🇨🇦 [322.2ms +/-1ms] vless-2074188243
-  - 🇺🇸 [367.4ms +/-3ms] vless-2041509421
-  - 🇺🇸 [378.5ms +/-1ms] vless-2041509423
-  - '[255.1ms +/-2ms] http-172.64.68.89'
-  - '[265.5ms +/-0ms] http-172.64.69.89'
-  - '[373.6ms +/-4ms] http-206.223.183.13'
-  - 🇯🇵 [536.5ms +/-2ms] vless-2069911775
-  - 🇯🇵 [545.5ms +/-1ms] vless-2041509429
-  - 🇯🇵 [536.2ms +/-2ms] vless-2041509420
-  - 🇮🇹 [459.9ms +/-0ms] vless-2074057420
-  - 🇮🇹 [484.6ms +/-2ms] shadowsocks-1875023019
-  - 🇯🇵 [626.8ms +/-2ms] vless-2050889348
-  - '[331.0ms +/-2ms] http-138.199.35.220'
-  - 🇮🇹 [493.2ms +/-43ms] shadowsocks-1875023048
-  - '[429.3ms +/-3ms] http-149.102.227.91'
-  - 🇮🇹 [524.7ms +/-1ms] shadowsocks-1875023007
-  - '[421.6ms +/-1ms] http-138.199.35.212'
-  - '[326.1ms +/-1ms] http-149.88.21.129'
-  - 🇮🇹 [485.0ms +/-3ms] shadowsocks-1875022929
-  - '[462.9ms +/-1ms] http-34.249.214.108'
-  - '[332.6ms +/-2ms] 4Jadi-fa1d0dd7b3'
-  - '[534.6ms +/-0ms] http-38.95.111.226'
-  - '[354.3ms +/-0ms] vless-2089233547'
-  - '[503.7ms +/-2ms] http-18.200.158.139'
-  - '[501.0ms +/-0ms] http-158.173.154.4'
-  - '[504.8ms +/-1ms] http-158.173.154.1'
-  - '[504.7ms +/-5ms] http-158.173.154.5'
-  - '[525.2ms +/-3ms] http-84.17.47.124'
-  - '[530.6ms +/-1ms] http-84.17.47.146'
-  - '[527.0ms +/-1ms] http-84.17.47.147'
+  - '[292.3ms +/-11ms] http-172.64.68.89'
+  - 🇺🇸 [383.8ms +/-4ms] vless-2041509423
+  - '[336.0ms +/-3ms] http-172.64.69.89'
+  - 🇺🇸 [381.2ms +/-2ms] vless-2069744537
+  - 🇺🇸 [431.6ms +/-3ms] vless-2085040240
+  - '[308.2ms +/-11ms] http-149.102.227.91'
+  - 🇳🇱 [353.7ms +/-1ms] vless-2096280725
+  - 🇯🇵 [552.5ms +/-3ms] vless-2069911775
+  - 🇯🇵 [563.6ms +/-3ms] vless-2050889348
+  - 🇮🇹 [483.6ms +/-1ms] shadowsocks-1875023009
+  - 🇯🇵 [566.1ms +/-1ms] vless-2041509420
+  - 🇮🇹 [475.4ms +/-1ms] shadowsocks-1875023050
+  - 🇯🇵 [570.9ms +/-17ms] vless-2041509429
+  - '[395.4ms +/-5ms] http-138.199.35.197'
+  - 🇮🇹 [548.6ms +/-0ms] shadowsocks-1875022929
+  - 🇮🇹 [494.4ms +/-0ms] shadowsocks-1875023048
+  - 🇮🇹 [492.2ms +/-2ms] shadowsocks-1875023019
+  - '[424.6ms +/-11ms] http-138.199.35.195'
+  - '[480.1ms +/-4ms] http-38.95.111.226'
+  - 🇮🇹 [525.1ms +/-1ms] shadowsocks-1875023031
+  - '[328.1ms +/-9ms] http-149.88.21.129'
+  - 🇮🇹 [531.3ms +/-3ms] shadowsocks-1875022975
+  - '[402.6ms +/-19ms] http-138.199.35.219'
+  - '[459.7ms +/-0ms] http-138.199.35.206'
+  - 🇮🇹 [559.8ms +/-0ms] shadowsocks-1875022946
+  - '[501.9ms +/-3ms] http-158.173.154.4'
+  - '[549.9ms +/-4ms] http-149.36.51.129'
+  - '[506.0ms +/-11ms] http-84.17.47.147'
+  - '[508.8ms +/-27ms] http-149.36.50.1'
+  - '[512.9ms +/-7ms] http-158.173.154.5'
+  - '[568.0ms +/-0ms] http-37.120.233.50'
+  - '[510.6ms +/-18ms] http-84.17.47.148'
+  - '[518.3ms +/-14ms] http-158.173.154.1'
+  - '[355.1ms +/-13ms] vless-2093118422'
+  - '[589.9ms +/-4ms] http-212.102.63.31'
+  - 🇺🇸 [523.7ms +/-252ms] vless-2041509421
+  - '[597.1ms +/-1ms] http-84.17.47.124'
+  - '[633.6ms +/-2ms] http-149.88.27.46'
+  - '[664.4ms +/-15ms] http-146.70.123.98'
+  - '[655.2ms +/-7ms] http-152.233.16.174'
+  - '[660.0ms +/-19ms] http-84.17.47.125'
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇨🇦 [322.2ms +/-1ms] vless-2074188243
-  - 🇺🇸 [367.4ms +/-3ms] vless-2041509421
-  - 🇺🇸 [378.5ms +/-1ms] vless-2041509423
-  - '[255.1ms +/-2ms] http-172.64.68.89'
-  - '[265.5ms +/-0ms] http-172.64.69.89'
-  - '[373.6ms +/-4ms] http-206.223.183.13'
-  - 🇯🇵 [536.5ms +/-2ms] vless-2069911775
-  - 🇯🇵 [545.5ms +/-1ms] vless-2041509429
-  - 🇯🇵 [536.2ms +/-2ms] vless-2041509420
-  - 🇮🇹 [459.9ms +/-0ms] vless-2074057420
-  - 🇮🇹 [484.6ms +/-2ms] shadowsocks-1875023019
-  - 🇯🇵 [626.8ms +/-2ms] vless-2050889348
-  - '[331.0ms +/-2ms] http-138.199.35.220'
-  - 🇮🇹 [493.2ms +/-43ms] shadowsocks-1875023048
-  - '[429.3ms +/-3ms] http-149.102.227.91'
-  - 🇮🇹 [524.7ms +/-1ms] shadowsocks-1875023007
-  - '[421.6ms +/-1ms] http-138.199.35.212'
-  - '[326.1ms +/-1ms] http-149.88.21.129'
-  - 🇮🇹 [485.0ms +/-3ms] shadowsocks-1875022929
-  - '[462.9ms +/-1ms] http-34.249.214.108'
-  - '[332.6ms +/-2ms] 4Jadi-fa1d0dd7b3'
-  - '[534.6ms +/-0ms] http-38.95.111.226'
-  - '[354.3ms +/-0ms] vless-2089233547'
-  - '[503.7ms +/-2ms] http-18.200.158.139'
-  - '[501.0ms +/-0ms] http-158.173.154.4'
-  - '[504.8ms +/-1ms] http-158.173.154.1'
-  - '[504.7ms +/-5ms] http-158.173.154.5'
-  - '[525.2ms +/-3ms] http-84.17.47.124'
-  - '[530.6ms +/-1ms] http-84.17.47.146'
-  - '[527.0ms +/-1ms] http-84.17.47.147'
+  - '[292.3ms +/-11ms] http-172.64.68.89'
+  - 🇺🇸 [383.8ms +/-4ms] vless-2041509423
+  - '[336.0ms +/-3ms] http-172.64.69.89'
+  - 🇺🇸 [381.2ms +/-2ms] vless-2069744537
+  - 🇺🇸 [431.6ms +/-3ms] vless-2085040240
+  - '[308.2ms +/-11ms] http-149.102.227.91'
+  - 🇳🇱 [353.7ms +/-1ms] vless-2096280725
+  - 🇯🇵 [552.5ms +/-3ms] vless-2069911775
+  - 🇯🇵 [563.6ms +/-3ms] vless-2050889348
+  - 🇮🇹 [483.6ms +/-1ms] shadowsocks-1875023009
+  - 🇯🇵 [566.1ms +/-1ms] vless-2041509420
+  - 🇮🇹 [475.4ms +/-1ms] shadowsocks-1875023050
+  - 🇯🇵 [570.9ms +/-17ms] vless-2041509429
+  - '[395.4ms +/-5ms] http-138.199.35.197'
+  - 🇮🇹 [548.6ms +/-0ms] shadowsocks-1875022929
+  - 🇮🇹 [494.4ms +/-0ms] shadowsocks-1875023048
+  - 🇮🇹 [492.2ms +/-2ms] shadowsocks-1875023019
+  - '[424.6ms +/-11ms] http-138.199.35.195'
+  - '[480.1ms +/-4ms] http-38.95.111.226'
+  - 🇮🇹 [525.1ms +/-1ms] shadowsocks-1875023031
+  - '[328.1ms +/-9ms] http-149.88.21.129'
+  - 🇮🇹 [531.3ms +/-3ms] shadowsocks-1875022975
+  - '[402.6ms +/-19ms] http-138.199.35.219'
+  - '[459.7ms +/-0ms] http-138.199.35.206'
+  - 🇮🇹 [559.8ms +/-0ms] shadowsocks-1875022946
+  - '[501.9ms +/-3ms] http-158.173.154.4'
+  - '[549.9ms +/-4ms] http-149.36.51.129'
+  - '[506.0ms +/-11ms] http-84.17.47.147'
+  - '[508.8ms +/-27ms] http-149.36.50.1'
+  - '[512.9ms +/-7ms] http-158.173.154.5'
+  - '[568.0ms +/-0ms] http-37.120.233.50'
+  - '[510.6ms +/-18ms] http-84.17.47.148'
+  - '[518.3ms +/-14ms] http-158.173.154.1'
+  - '[355.1ms +/-13ms] vless-2093118422'
+  - '[589.9ms +/-4ms] http-212.102.63.31'
+  - 🇺🇸 [523.7ms +/-252ms] vless-2041509421
+  - '[597.1ms +/-1ms] http-84.17.47.124'
+  - '[633.6ms +/-2ms] http-149.88.27.46'
+  - '[664.4ms +/-15ms] http-146.70.123.98'
+  - '[655.2ms +/-7ms] http-152.233.16.174'
+  - '[660.0ms +/-19ms] http-84.17.47.125'
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 其他
   type: url-test
   proxies:
-  - '[255.1ms +/-2ms] http-172.64.68.89'
-  - '[265.5ms +/-0ms] http-172.64.69.89'
-  - '[373.6ms +/-4ms] http-206.223.183.13'
-  - '[331.0ms +/-2ms] http-138.199.35.220'
-  - '[429.3ms +/-3ms] http-149.102.227.91'
-  - '[421.6ms +/-1ms] http-138.199.35.212'
-  - '[326.1ms +/-1ms] http-149.88.21.129'
-  - '[462.9ms +/-1ms] http-34.249.214.108'
-  - '[332.6ms +/-2ms] 4Jadi-fa1d0dd7b3'
-  - '[534.6ms +/-0ms] http-38.95.111.226'
-  - '[354.3ms +/-0ms] vless-2089233547'
-  - '[503.7ms +/-2ms] http-18.200.158.139'
-  - '[501.0ms +/-0ms] http-158.173.154.4'
-  - '[504.8ms +/-1ms] http-158.173.154.1'
-  - '[504.7ms +/-5ms] http-158.173.154.5'
-  - '[525.2ms +/-3ms] http-84.17.47.124'
-  - '[530.6ms +/-1ms] http-84.17.47.146'
-  - '[527.0ms +/-1ms] http-84.17.47.147'
+  - '[292.3ms +/-11ms] http-172.64.68.89'
+  - '[336.0ms +/-3ms] http-172.64.69.89'
+  - '[308.2ms +/-11ms] http-149.102.227.91'
+  - '[395.4ms +/-5ms] http-138.199.35.197'
+  - '[424.6ms +/-11ms] http-138.199.35.195'
+  - '[480.1ms +/-4ms] http-38.95.111.226'
+  - '[328.1ms +/-9ms] http-149.88.21.129'
+  - '[402.6ms +/-19ms] http-138.199.35.219'
+  - '[459.7ms +/-0ms] http-138.199.35.206'
+  - '[501.9ms +/-3ms] http-158.173.154.4'
+  - '[549.9ms +/-4ms] http-149.36.51.129'
+  - '[506.0ms +/-11ms] http-84.17.47.147'
+  - '[508.8ms +/-27ms] http-149.36.50.1'
+  - '[512.9ms +/-7ms] http-158.173.154.5'
+  - '[568.0ms +/-0ms] http-37.120.233.50'
+  - '[510.6ms +/-18ms] http-84.17.47.148'
+  - '[518.3ms +/-14ms] http-158.173.154.1'
+  - '[355.1ms +/-13ms] vless-2093118422'
+  - '[589.9ms +/-4ms] http-212.102.63.31'
+  - '[597.1ms +/-1ms] http-84.17.47.124'
+  - '[633.6ms +/-2ms] http-149.88.27.46'
+  - '[664.4ms +/-15ms] http-146.70.123.98'
+  - '[655.2ms +/-7ms] http-152.233.16.174'
+  - '[660.0ms +/-19ms] http-84.17.47.125'
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 🇮🇹 其他
   type: url-test
   proxies:
-  - 🇮🇹 [459.9ms +/-0ms] vless-2074057420
-  - 🇮🇹 [484.6ms +/-2ms] shadowsocks-1875023019
-  - 🇮🇹 [493.2ms +/-43ms] shadowsocks-1875023048
-  - 🇮🇹 [524.7ms +/-1ms] shadowsocks-1875023007
-  - 🇮🇹 [485.0ms +/-3ms] shadowsocks-1875022929
+  - 🇮🇹 [483.6ms +/-1ms] shadowsocks-1875023009
+  - 🇮🇹 [475.4ms +/-1ms] shadowsocks-1875023050
+  - 🇮🇹 [548.6ms +/-0ms] shadowsocks-1875022929
+  - 🇮🇹 [494.4ms +/-0ms] shadowsocks-1875023048
+  - 🇮🇹 [492.2ms +/-2ms] shadowsocks-1875023019
+  - 🇮🇹 [525.1ms +/-1ms] shadowsocks-1875023031
+  - 🇮🇹 [531.3ms +/-3ms] shadowsocks-1875022975
+  - 🇮🇹 [559.8ms +/-0ms] shadowsocks-1875022946
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 🇯🇵 日本
   type: url-test
   proxies:
-  - 🇯🇵 [536.5ms +/-2ms] vless-2069911775
-  - 🇯🇵 [545.5ms +/-1ms] vless-2041509429
-  - 🇯🇵 [536.2ms +/-2ms] vless-2041509420
-  - 🇯🇵 [626.8ms +/-2ms] vless-2050889348
+  - 🇯🇵 [552.5ms +/-3ms] vless-2069911775
+  - 🇯🇵 [563.6ms +/-3ms] vless-2050889348
+  - 🇯🇵 [566.1ms +/-1ms] vless-2041509420
+  - 🇯🇵 [570.9ms +/-17ms] vless-2041509429
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 🇺🇸 美国
   type: url-test
   proxies:
-  - 🇺🇸 [367.4ms +/-3ms] vless-2041509421
-  - 🇺🇸 [378.5ms +/-1ms] vless-2041509423
+  - 🇺🇸 [383.8ms +/-4ms] vless-2041509423
+  - 🇺🇸 [381.2ms +/-2ms] vless-2069744537
+  - 🇺🇸 [431.6ms +/-3ms] vless-2085040240
+  - 🇺🇸 [523.7ms +/-252ms] vless-2041509421
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
