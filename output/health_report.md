@@ -5,17 +5,17 @@
 | 指标 | 数值 |
 | --- | --- |
 | 版本 | 2.4.0 |
-| 更新时间 | 2026-12-07 08:39:42 |
-| 运行耗时 | 305.5s |
+| 更新时间 | 2026-12-08 02:23:06 |
+| 运行耗时 | 311.0s |
 | 订阅源总数 | 107 |
 | 健康订阅源 | 85 |
-| 原始节点 | 79606 |
-| 去重后节点 | 28454 |
+| 原始节点 | 79120 |
+| 去重后节点 | 28396 |
 | TCP 可达 | 3000 |
-| 真实可用 | 336 |
-| Verified 输出 | 86 |
+| 真实可用 | 439 |
+| Verified 输出 | 54 |
 | Global 输出 | 300 |
-| All 输出 | 28454 |
+| All 输出 | 28396 |
 
 ## 阶段耗时
 
@@ -23,28 +23,28 @@
 | --- | --- |
 | fetch | 6.6 |
 | geo | 1.5 |
-| tcp | 81.3 |
-| probe | 96.7 |
-| real_test | 78.5 |
-| china_check | 25.5 |
-| write_verified | 0.1 |
-| generate | 15.5 |
+| tcp | 80.1 |
+| probe | 97.2 |
+| real_test | 78.3 |
+| china_check | 32.2 |
+| write_verified | 0.0 |
+| generate | 15.1 |
 
 ## 协议分布
 
 | 协议 | 数量 |
 | --- | --- |
-| vless | 45743 |
-| vmess | 17234 |
-| shadowsocks | 9742 |
-| trojan | 4423 |
-| hysteria2 | 1942 |
-| http | 177 |
-| shadowsocksr | 146 |
-| socks | 84 |
-| anytls | 60 |
+| vless | 45606 |
+| vmess | 17107 |
+| shadowsocks | 9862 |
+| trojan | 4267 |
+| hysteria2 | 1752 |
+| http | 181 |
+| shadowsocksr | 144 |
+| anytls | 75 |
+| socks | 74 |
 | hysteria | 33 |
-| tuic | 22 |
+| tuic | 19 |
 
 ## 评分权重
 
@@ -62,69 +62,69 @@
 
 | 评分 | 协议 | 延迟(ms) | 抖动(ms) | 延迟分 | 抖动分 | TCP分 | 协议历史分 | 来源历史分 | 来源 | 服务器 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 90.72 | vless | 323.2 | 0.5 | 20.3 | 14.98 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 38.91.101.196 |
-| 90.69 | vless | 324.4 | 0.6 | 20.27 | 14.98 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 149.40.57.135 |
-| 90.68 | hysteria2 | 239.8 | 9.9 | 22.23 | 14.63 | 10.0 | 13.7 | 16.12 | Au1rxx-base64 | 84.32.54.215 |
-| 90.67 | vless | 326.0 | 0.1 | 20.23 | 15.0 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 185.95.231.156 |
-| 90.54 | vless | 314.3 | 1.0 | 20.5 | 14.96 | 9.64 | 9.32 | 16.12 | Au1rxx-base64 | 38.91.101.135 |
-| 90.48 | vless | 333.6 | 0.5 | 20.06 | 14.98 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 169.40.42.89 |
-| 89.8 | vless | 362.2 | 0.7 | 19.39 | 14.97 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 169.40.42.229 |
-| 89.68 | shadowsocks | 242.0 | 4.4 | 22.18 | 14.84 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 185.230.230.18 |
-| 89.66 | shadowsocks | 259.1 | 7.6 | 21.78 | 14.72 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 108.181.133.138 |
-| 89.65 | vless | 370.1 | 0.1 | 19.21 | 15.0 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 169.40.42.202 |
-| 89.51 | shadowsocks | 242.0 | 4.7 | 22.18 | 14.82 | 9.85 | 11.04 | 16.12 | Au1rxx-base64 | 45.86.51.18 |
-| 88.82 | shadowsocks | 291.6 | 9.7 | 21.03 | 14.63 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 67.220.73.247 |
-| 88.79 | shadowsocks | 287.0 | 0.3 | 21.14 | 14.99 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 193.151.160.9 |
-| 88.3 | shadowsocks | 301.2 | 4.2 | 20.8 | 14.84 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 38.107.226.140 |
-| 88.18 | shadowsocks | 331.9 | 1.9 | 20.09 | 14.93 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 15.204.247.244 |
-| 87.92 | vless | 369.6 | 1.9 | 19.22 | 14.93 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 38.91.106.247 |
-| 87.76 | shadowsocks | 321.0 | 6.7 | 20.35 | 14.75 | 10.0 | 11.04 | 16.12 | Au1rxx-base64 | 216.106.178.169 |
-| 87.59 | shadowsocks | 300.6 | 12.4 | 20.82 | 14.54 | 9.57 | 11.04 | 16.12 | Au1rxx-base64 | 169.197.140.247 |
-| 87.41 | vless | 335.4 | 1.1 | 20.01 | 14.96 | 10.0 | 9.32 | 16.12 | Au1rxx-base64 | 169.40.42.231 |
-| 87.41 | shadowsocks | 351.2 | 1.5 | 19.65 | 14.94 | 9.66 | 11.04 | 16.12 | Au1rxx-base64 | 134.195.198.163 |
+| 91.97 | shadowsocks | 234.5 | 5.5 | 22.35 | 14.79 | 9.69 | 12.02 | 17.62 | Au1rxx-base64 | 45.86.51.18 |
+| 91.24 | shadowsocks | 228.8 | 2.0 | 22.48 | 14.93 | 8.69 | 12.02 | 17.62 | Au1rxx-base64 | 185.230.230.18 |
+| 91.2 | shadowsocks | 260.5 | 1.6 | 21.75 | 14.94 | 8.87 | 12.02 | 17.62 | Au1rxx-base64 | 38.99.82.34 |
+| 90.88 | shadowsocks | 300.3 | 2.5 | 20.83 | 14.91 | 10.0 | 12.02 | 17.62 | Au1rxx-base64 | 38.107.226.140 |
+| 90.69 | shadowsocks | 251.3 | 2.6 | 21.96 | 14.9 | 8.69 | 12.02 | 17.62 | Au1rxx-base64 | 149.40.57.135 |
+| 90.53 | shadowsocks | 249.0 | 7.7 | 22.01 | 14.71 | 8.67 | 12.02 | 17.62 | Au1rxx-base64 | 193.151.163.18 |
+| 90.44 | vless | 351.4 | 1.5 | 19.64 | 14.94 | 10.0 | 8.24 | 17.62 | Au1rxx-base64 | 169.40.42.229 |
+| 90.4 | shadowsocks | 316.8 | 5.2 | 20.45 | 14.81 | 10.0 | 12.02 | 17.62 | Au1rxx-base64 | 149.40.57.134 |
+| 90.03 | vless | 349.7 | 0.2 | 19.68 | 14.99 | 9.5 | 8.24 | 17.62 | Au1rxx-base64 | 149.40.57.135 |
+| 90.02 | shadowsocks | 298.5 | 4.7 | 20.87 | 14.82 | 9.41 | 12.02 | 17.62 | Au1rxx-base64 | 38.91.107.57 |
+| 89.6 | vless | 284.2 | 40.3 | 21.2 | 13.49 | 9.64 | 8.24 | 17.62 | Au1rxx-base64 | 169.40.42.163 |
+| 89.22 | hysteria2 | 383.6 | 8.7 | 18.9 | 14.67 | 8.96 | 14.0 | 17.62 | Au1rxx-base64 | 172.87.24.53 |
+| 89.09 | vless | 387.1 | 6.2 | 18.82 | 14.77 | 9.64 | 8.24 | 17.62 | Au1rxx-base64 | 169.40.42.74 |
+| 88.69 | shadowsocks | 349.2 | 3.1 | 19.69 | 14.89 | 8.47 | 12.02 | 17.62 | Au1rxx-base64 | 108.181.133.138 |
+| 88.59 | shadowsocks | 304.3 | 25.2 | 20.73 | 14.06 | 8.66 | 12.02 | 17.62 | Au1rxx-base64 | 138.197.89.234 |
+| 88.45 | shadowsocks | 393.5 | 9.5 | 18.67 | 14.64 | 10.0 | 12.02 | 17.62 | Au1rxx-base64 | 15.204.247.244 |
+| 88.44 | shadowsocks | 378.7 | 4.1 | 19.01 | 14.85 | 9.83 | 12.02 | 17.62 | Au1rxx-base64 | 162.251.62.31 |
+| 88.43 | vless | 335.9 | 1.9 | 20.0 | 14.93 | 9.64 | 8.24 | 17.62 | Au1rxx-base64 | 169.40.42.231 |
+| 88.32 | shadowsocks | 348.2 | 2.4 | 19.72 | 14.91 | 8.55 | 12.02 | 17.62 | Au1rxx-base64 | 216.106.178.169 |
+| 88.12 | http | 282.8 | 0.9 | 21.23 | 14.97 | 0.0 | 14.56 | 19.86 | ermaozi | 172.64.68.89 |
 
 ## 来源质量排行
 
 | 来源 | 评分 | 通过率 | 测试数 | 解析节点 | 建议 |
 | --- | --- | --- | --- | --- | --- |
-| ermaozi | 0.993 | 1.0 | 36 | 475 | prefer |
-| Au1rxx-base64 | 0.881 | 0.813 | 241 | 1747 | prefer |
-| mheidari-all | 0.573 | 0.493 | 205 | 15217 | observe |
-| ripaojiedian-freenode | 0.44 | 1.0 | 5 | 16 | observe |
-| Surfboard-tg-mixed | 0.391 | 1.0 | 2 | 8516 | observe |
-| tg-oneclickvpnkeys | 0.315 | 1.0 | 2 | 103 | observe |
-| 10ium-ScrapeCategorize-Vless | 0.255 | None | 0 | 4731 | observe |
-| MatinGhanbari-all-sub | 0.255 | None | 0 | 3997 | observe |
-| SoliSpirit-all | 0.255 | None | 0 | 12176 | observe |
-| Surfboard-tg-vless | 0.255 | None | 0 | 5418 | observe |
-| barry-far-vless | 0.255 | None | 0 | 5629 | observe |
+| Au1rxx-base64 | 0.909 | 0.843 | 249 | 1716 | prefer |
+| mheidari-all | 0.6 | 0.52 | 396 | 15198 | observe |
+| ermaozi | 0.554 | 0.538 | 39 | 446 | observe |
+| Surfboard-tg-mixed | 0.373 | 0.6 | 5 | 8395 | observe |
+| SoliSpirit-all | 0.335 | 1.0 | 1 | 12161 | observe |
+| 10ium-ScrapeCategorize-Vless | 0.255 | None | 0 | 4750 | observe |
+| MatinGhanbari-all-sub | 0.255 | None | 0 | 3999 | observe |
+| Surfboard-tg-vless | 0.255 | None | 0 | 5364 | observe |
+| barry-far-vless | 0.255 | None | 0 | 5572 | observe |
 | mahdibland-V2RayAggregator | 0.255 | None | 0 | 4473 | observe |
 | ninja-vless | 0.247 | None | 0 | 1791 | observe |
-| Au1rxx-clash | 0.245 | None | 0 | 1747 | observe |
+| Au1rxx-clash | 0.244 | None | 0 | 1716 | observe |
 | moneyfly1-collectSub | 0.222 | None | 0 | 1164 | observe |
+| 10ium-HighSpeed | 0.209 | None | 0 | 839 | observe |
+| xiaoji235-airport-v2ray-all | 0.207 | 0.0 | 1 | 6752 | observe |
 
 ## 真实测试失败原因
 
 | 目标 | 原因 | 状态/值 | 数量 |
 | --- | --- | --- | --- |
-| test_one_timeout | 15.0s | - | 104 |
-| 204 | TimeoutError | - | 11 |
-| speed | ClientOSError | - | 10 |
-| 204 | ClientOSError | - | 5 |
-| geo | ClientOSError | - | 5 |
-| speed | TimeoutError | - | 4 |
-| 204 | ProxyError | - | 3 |
-| cn-block | TimeoutError | - | 2 |
-| cn-block | ClientOSError | - | 2 |
-| geo | ProxyError | - | 2 |
-| speed | ClientPayloadError | - | 1 |
+| test_one_timeout | 15.0s | - | 98 |
+| speed | ClientOSError | - | 77 |
+| speed | status | 403 | 43 |
+| geo | ClientOSError | - | 14 |
+| cn-block | ClientOSError | - | 6 |
+| 204 | ProxyError | - | 5 |
+| geo | ProxyError | - | 3 |
+| speed | TimeoutError | - | 2 |
+| 204 | TimeoutError | - | 1 |
+| 204 | ClientOSError | - | 1 |
+| 204 | ServerDisconnectedError | - | 1 |
 | cn-block | ProxyError | - | 1 |
 
 ## 输出保护
 
 | 前缀 | 是否保留旧输出 | 上一轮数量 | 本轮建议数量 | 保护比例 |
 | --- | --- | --- | --- | --- |
-| verified | False | 68 | 86 | - |
+| verified | False | 86 | 54 | - |
 | global | False | 300 | 300 | - |
 
 ---
