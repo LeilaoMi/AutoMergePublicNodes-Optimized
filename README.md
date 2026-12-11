@@ -60,16 +60,16 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 | 指标 | 数值 |
 | --- | --- |
-| 更新时间 | 2026-12-11 07:12（北京时间） |
-| 订阅源（可用/总数） | 86/107 |
-| 原始节点 → 去重后 | 79717 → 28801 |
-| 送入测试 → 探活通过 → 真测通过 | 3000 → 567 → 491 |
-| 国内可达 / 不可达 / 未知 | 30 / 276 / 185 |
-| 国内检查缓存命中 | 120 |
-| **verified 输出** | 30 |
-| **global 输出** | 300 |
-| all 全量池 | 28801 |
-| 本轮耗时 | 321.4 秒 |
+| 更新时间 | 2026-12-11 23:28（北京时间） |
+| 订阅源（可用/总数） | 87/107 |
+| 原始节点 → 去重后 | 76536 → 28660 |
+| 送入测试 → 探活通过 → 真测通过 | 3000 → 334 → 242 |
+| 国内可达 / 不可达 / 未知 | 49 / 191 / 2 |
+| 国内检查缓存命中 | 53 |
+| **verified 输出** | 49 |
+| **global 输出** | 245 |
+| all 全量池 | 28660 |
+| 本轮耗时 | 298.6 秒 |
 
 > 输出保护：无。完整报告见 `output/health_report.md`、`output/stats.json`。
 
@@ -77,21 +77,21 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 | 评分 | 协议 | 延迟(ms) | 来源 |
 | --- | --- | --- | --- |
-| 97.47 | hysteria2 | 274.1 | Au1rxx-base64 |
-| 96.91 | vless | 212.2 | Au1rxx-base64 |
-| 96.58 | vless | 219.9 | Au1rxx-base64 |
-| 96.56 | vless | 227.3 | Au1rxx-base64 |
-| 96.4 | hysteria2 | 238.7 | Au1rxx-base64 |
+| 98.63 | vless | 262.8 | Au1rxx-base64 |
+| 94.6 | vless | 310.5 | Au1rxx-base64 |
+| 93.95 | vless | 320.9 | Au1rxx-base64 |
+| 93.25 | vless | 322.5 | Au1rxx-base64 |
+| 92.86 | shadowsocks | 320.0 | Au1rxx-base64 |
 
 ### Top 来源质量
 
 | 来源 | 评分 | 测试数 | 建议 |
 | --- | --- | --- | --- |
-| mheidari-all | 0.982 | 59 | prefer |
-| Au1rxx-base64 | 0.966 | 222 | prefer |
-| Surfboard-tg-mixed | 0.9 | 254 | prefer |
+| Surfboard-tg-mixed | 0.998 | 47 | prefer |
 | zhangkai | 0.856 | 17 | prefer |
-| ermaozi-get_subscribe | 0.736 | 13 | prefer |
+| mheidari-all | 0.755 | 201 | prefer |
+| Au1rxx-base64 | 0.686 | 60 | observe |
+| ermaozi-get_subscribe | 0.371 | 3 | observe |
 
 <!-- AUTONODES_STATS_END -->
 

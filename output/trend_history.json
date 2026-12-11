@@ -1,37 +1,7 @@
 {
-  "updated_at": "2026-12-10 23:12:25",
+  "updated_at": "2026-12-11 15:28:33",
   "keep": 30,
   "runs": [
-    {
-      "timestamp": "2026-11-23 07:58:01",
-      "duration_sec": 313.9,
-      "nodes_raw": 83225,
-      "nodes_dedup": 28655,
-      "nodes_tcp_ok": 3000,
-      "nodes_real_ok": 404,
-      "nodes_verified_output": 82,
-      "nodes_global_output": 300,
-      "nodes_global_extra_from_cn_block": 8,
-      "real_test_errors": {
-        "speed": 4,
-        "cn-block": 17,
-        "204": 27,
-        "test_one_timeout": 41,
-        "geo": 3
-      },
-      "output_guard": {
-        "verified": {
-          "preserved": false,
-          "previous_count": 41,
-          "proposed_count": 82
-        },
-        "global": {
-          "preserved": false,
-          "previous_count": 300,
-          "proposed_count": 300
-        }
-      }
-    },
     {
       "timestamp": "2026-11-24 00:07:27",
       "duration_sec": 305.9,
@@ -902,7 +872,44 @@
           "proposed_count": 300
         }
       }
+    },
+    {
+      "timestamp": "2026-12-11 15:28:33",
+      "duration_sec": 298.6,
+      "nodes_raw": 76536,
+      "nodes_dedup": 28660,
+      "nodes_tcp_ok": 3000,
+      "nodes_real_ok": 242,
+      "nodes_verified_output": 49,
+      "nodes_global_output": 245,
+      "nodes_global_extra_from_cn_block": 3,
+      "real_test_errors": {
+        "cn-block": 10,
+        "204": 19,
+        "test_one_timeout": 54,
+        "speed": 4,
+        "geo": 1
+      },
+      "output_guard": {
+        "verified": {
+          "preserved": false,
+          "previous_count": 30,
+          "proposed_count": 49
+        },
+        "global": {
+          "preserved": false,
+          "previous_count": 300,
+          "proposed_count": 245
+        }
+      }
     }
   ],
-  "alerts": []
+  "alerts": [
+    {
+      "type": "real_ok_drop_50pct",
+      "message": "real-test ok dropped from 491 to 242",
+      "previous": 491,
+      "current": 242
+    }
+  ]
 }
