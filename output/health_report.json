@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13 22:02:06",
+  "generated_at": "2026-12-14 14:36:16",
   "ok": true,
   "status": "warning",
   "prefixes": {
@@ -9,20 +9,20 @@
       "missing_files": [],
       "ok": true,
       "files": {
-        "json": 29132,
-        "yaml": 19447,
-        "urls": 7791,
-        "txt": 10388,
+        "json": 37268,
+        "yaml": 25273,
+        "urls": 10650,
+        "txt": 14200,
         "converter.md": 5599
       },
-      "url_count": 44,
-      "txt_url_count": 44,
-      "json_node_count": 44,
-      "yaml_proxy_count": 44,
+      "url_count": 59,
+      "txt_url_count": 59,
+      "json_node_count": 59,
+      "yaml_proxy_count": 59,
       "protocol_dist": {
-        "vless": 20,
-        "http": 17,
-        "shadowsocks": 7
+        "http": 20,
+        "vless": 26,
+        "shadowsocks": 13
       },
       "region_group_count": 5,
       "region_groups": [
@@ -42,28 +42,28 @@
       "missing_files": [],
       "ok": true,
       "files": {
-        "json": 10416867,
-        "yaml": 10484152,
-        "urls": 6144576,
-        "txt": 8192768,
+        "json": 10311821,
+        "yaml": 10377431,
+        "urls": 6096149,
+        "txt": 8128200,
         "converter.md": 5434
       },
-      "url_count": 28856,
-      "txt_url_count": 28856,
-      "json_node_count": 28856,
-      "yaml_proxy_count": 28856,
+      "url_count": 28555,
+      "txt_url_count": 28555,
+      "json_node_count": 28555,
+      "yaml_proxy_count": 28555,
       "protocol_dist": {
         "hysteria2": 499,
-        "trojan": 2060,
-        "vless": 16317,
-        "shadowsocks": 3968,
-        "vmess": 5779,
+        "shadowsocks": 3958,
+        "trojan": 2016,
+        "vless": 16089,
+        "vmess": 5782,
         "hysteria": 20,
         "tuic": 11,
-        "socks": 51,
-        "anytls": 28,
+        "socks": 38,
+        "anytls": 26,
         "shadowsocksr": 61,
-        "http": 62
+        "http": 55
       },
       "region_group_count": 76,
       "region_groups": [
@@ -76,7 +76,6 @@
         "🇦🇺 澳大利亚",
         "🇦🇿 其他",
         "🇧🇦 其他",
-        "🇧🇩 其他",
         "🇧🇪 其他",
         "🇧🇬 其他",
         "🇧🇷 巴西",
@@ -125,6 +124,7 @@
         "🇳🇬 其他",
         "🇳🇱 荷兰",
         "🇳🇴 其他",
+        "🇵🇭 菲律宾",
         "🇵🇰 其他",
         "🇵🇱 其他",
         "🇷🇴 其他",
@@ -150,16 +150,16 @@
     }
   },
   "strategy": {
-    "all_json_nodes": 28856,
-    "all_compare_nodes": 28856,
-    "verified_json_nodes": 44,
+    "all_json_nodes": 28555,
+    "all_compare_nodes": 28555,
+    "verified_json_nodes": 59,
     "all_contains_at_least_verified_count": true,
     "note": "all.* 来自去重池；verified.* 来自质量过滤/TCP/真测后的 Top N。light 模式下 all_compare_nodes 使用 all.urls 数量。"
   },
   "stats_summary": {
-    "nodes_raw": 80701,
-    "nodes_dedup": 28856,
-    "nodes_real_ok": 395
+    "nodes_raw": 80204,
+    "nodes_dedup": 28555,
+    "nodes_real_ok": 426
   },
   "rankings": {
     "protocol_best": [
@@ -172,31 +172,24 @@
       },
       {
         "name": "socks",
-        "pass": 5,
+        "pass": 1,
         "fail": 0,
-        "total": 5,
+        "total": 1,
         "pass_rate": 1.0
       },
       {
         "name": "trojan",
-        "pass": 14,
+        "pass": 18,
         "fail": 1,
-        "total": 15,
-        "pass_rate": 0.933
+        "total": 19,
+        "pass_rate": 0.947
       },
       {
         "name": "hysteria2",
-        "pass": 15,
+        "pass": 14,
         "fail": 2,
-        "total": 17,
-        "pass_rate": 0.882
-      },
-      {
-        "name": "shadowsocks",
-        "pass": 210,
-        "fail": 40,
-        "total": 250,
-        "pass_rate": 0.84
+        "total": 16,
+        "pass_rate": 0.875
       },
       {
         "name": "anytls",
@@ -206,20 +199,34 @@
         "pass_rate": 0.8
       },
       {
+        "name": "shadowsocks",
+        "pass": 204,
+        "fail": 52,
+        "total": 256,
+        "pass_rate": 0.797
+      },
+      {
         "name": "vless",
-        "pass": 132,
-        "fail": 45,
-        "total": 177,
-        "pass_rate": 0.746
+        "pass": 166,
+        "fail": 66,
+        "total": 232,
+        "pass_rate": 0.716
       }
     ],
     "protocol_worst": [
       {
         "name": "vless",
-        "pass": 132,
-        "fail": 45,
-        "total": 177,
-        "pass_rate": 0.746
+        "pass": 166,
+        "fail": 66,
+        "total": 232,
+        "pass_rate": 0.716
+      },
+      {
+        "name": "shadowsocks",
+        "pass": 204,
+        "fail": 52,
+        "total": 256,
+        "pass_rate": 0.797
       },
       {
         "name": "anytls",
@@ -229,31 +236,24 @@
         "pass_rate": 0.8
       },
       {
-        "name": "shadowsocks",
-        "pass": 210,
-        "fail": 40,
-        "total": 250,
-        "pass_rate": 0.84
-      },
-      {
         "name": "hysteria2",
-        "pass": 15,
+        "pass": 14,
         "fail": 2,
-        "total": 17,
-        "pass_rate": 0.882
+        "total": 16,
+        "pass_rate": 0.875
       },
       {
         "name": "trojan",
-        "pass": 14,
+        "pass": 18,
         "fail": 1,
-        "total": 15,
-        "pass_rate": 0.933
+        "total": 19,
+        "pass_rate": 0.947
       },
       {
         "name": "socks",
-        "pass": 5,
+        "pass": 1,
         "fail": 0,
-        "total": 5,
+        "total": 1,
         "pass_rate": 1.0
       },
       {
@@ -267,23 +267,9 @@
     "source_best": [
       {
         "name": "ermaozi",
-        "pass": 20,
+        "pass": 21,
         "fail": 0,
-        "total": 20,
-        "pass_rate": 1.0
-      },
-      {
-        "name": "tg-LonUp_M",
-        "pass": 3,
-        "fail": 0,
-        "total": 3,
-        "pass_rate": 1.0
-      },
-      {
-        "name": "tg-oneclickvpnkeys",
-        "pass": 2,
-        "fail": 0,
-        "total": 2,
+        "total": 21,
         "pass_rate": 1.0
       },
       {
@@ -294,18 +280,32 @@
         "pass_rate": 1.0
       },
       {
+        "name": "tg-LonUp_M",
+        "pass": 1,
+        "fail": 0,
+        "total": 1,
+        "pass_rate": 1.0
+      },
+      {
+        "name": "SoliSpirit-all",
+        "pass": 1,
+        "fail": 0,
+        "total": 1,
+        "pass_rate": 1.0
+      },
+      {
         "name": "Au1rxx-base64",
-        "pass": 218,
-        "fail": 41,
-        "total": 259,
-        "pass_rate": 0.842
+        "pass": 246,
+        "fail": 47,
+        "total": 293,
+        "pass_rate": 0.84
       },
       {
         "name": "Surfboard-tg-mixed",
-        "pass": 145,
-        "fail": 37,
-        "total": 182,
-        "pass_rate": 0.797
+        "pass": 135,
+        "fail": 59,
+        "total": 194,
+        "pass_rate": 0.696
       },
       {
         "name": "ermaozi-get_subscribe",
@@ -316,19 +316,19 @@
       },
       {
         "name": "mheidari-all",
-        "pass": 9,
-        "fail": 10,
-        "total": 19,
-        "pass_rate": 0.474
+        "pass": 20,
+        "fail": 15,
+        "total": 35,
+        "pass_rate": 0.571
       }
     ],
     "source_worst": [
       {
         "name": "mheidari-all",
-        "pass": 9,
-        "fail": 10,
-        "total": 19,
-        "pass_rate": 0.474
+        "pass": 20,
+        "fail": 15,
+        "total": 35,
+        "pass_rate": 0.571
       },
       {
         "name": "ermaozi-get_subscribe",
@@ -339,17 +339,17 @@
       },
       {
         "name": "Surfboard-tg-mixed",
-        "pass": 145,
-        "fail": 37,
-        "total": 182,
-        "pass_rate": 0.797
+        "pass": 135,
+        "fail": 59,
+        "total": 194,
+        "pass_rate": 0.696
       },
       {
         "name": "Au1rxx-base64",
-        "pass": 218,
-        "fail": 41,
-        "total": 259,
-        "pass_rate": 0.842
+        "pass": 246,
+        "fail": 47,
+        "total": 293,
+        "pass_rate": 0.84
       },
       {
         "name": "xiaoji235-airport-v2ray-all",
@@ -359,87 +359,87 @@
         "pass_rate": 1.0
       },
       {
-        "name": "tg-oneclickvpnkeys",
-        "pass": 2,
+        "name": "tg-LonUp_M",
+        "pass": 1,
         "fail": 0,
-        "total": 2,
+        "total": 1,
         "pass_rate": 1.0
       },
       {
-        "name": "tg-LonUp_M",
-        "pass": 3,
+        "name": "SoliSpirit-all",
+        "pass": 1,
         "fail": 0,
-        "total": 3,
+        "total": 1,
         "pass_rate": 1.0
       },
       {
         "name": "ermaozi",
-        "pass": 20,
+        "pass": 21,
         "fail": 0,
-        "total": 20,
+        "total": 21,
         "pass_rate": 1.0
       }
     ],
     "source_score_best": [
       {
-        "score": 0.97,
+        "score": 0.972,
         "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.955,
-        "pass": 20,
+        "smoothed_pass_rate": 0.957,
+        "pass": 21,
         "fail": 0,
-        "tested": 20,
-        "parsed_nodes": 392,
+        "tested": 21,
+        "parsed_nodes": 378,
         "consecutive_dead": 0,
         "recommendation": "prefer",
         "name": "ermaozi"
       },
       {
-        "score": 0.907,
-        "pass_rate": 0.842,
-        "smoothed_pass_rate": 0.839,
-        "pass": 218,
-        "fail": 41,
-        "tested": 259,
-        "parsed_nodes": 1708,
+        "score": 0.905,
+        "pass_rate": 0.84,
+        "smoothed_pass_rate": 0.837,
+        "pass": 246,
+        "fail": 47,
+        "tested": 293,
+        "parsed_nodes": 1705,
         "consecutive_dead": 0,
         "recommendation": "prefer",
         "name": "Au1rxx-base64"
       },
       {
-        "score": 0.873,
-        "pass_rate": 0.797,
-        "smoothed_pass_rate": 0.793,
-        "pass": 145,
-        "fail": 37,
-        "tested": 182,
-        "parsed_nodes": 8322,
+        "score": 0.774,
+        "pass_rate": 0.696,
+        "smoothed_pass_rate": 0.694,
+        "pass": 135,
+        "fail": 59,
+        "tested": 194,
+        "parsed_nodes": 8265,
         "consecutive_dead": 0,
         "recommendation": "prefer",
         "name": "Surfboard-tg-mixed"
       },
       {
-        "score": 0.541,
-        "pass_rate": 0.474,
-        "smoothed_pass_rate": 0.476,
-        "pass": 9,
-        "fail": 10,
-        "tested": 19,
-        "parsed_nodes": 15673,
+        "score": 0.648,
+        "pass_rate": 0.571,
+        "smoothed_pass_rate": 0.568,
+        "pass": 20,
+        "fail": 15,
+        "tested": 35,
+        "parsed_nodes": 15058,
         "consecutive_dead": 0,
         "recommendation": "observe",
         "name": "mheidari-all"
       },
       {
-        "score": 0.365,
+        "score": 0.335,
         "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.8,
-        "pass": 3,
+        "smoothed_pass_rate": 0.667,
+        "pass": 1,
         "fail": 0,
-        "tested": 3,
-        "parsed_nodes": 165,
+        "tested": 1,
+        "parsed_nodes": 13184,
         "consecutive_dead": 0,
         "recommendation": "observe",
-        "name": "tg-LonUp_M"
+        "name": "SoliSpirit-all"
       },
       {
         "score": 0.335,
@@ -454,28 +454,28 @@
         "name": "xiaoji235-airport-v2ray-all"
       },
       {
-        "score": 0.314,
-        "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.75,
-        "pass": 2,
-        "fail": 0,
-        "tested": 2,
-        "parsed_nodes": 73,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "name": "tg-oneclickvpnkeys"
-      },
-      {
-        "score": 0.282,
+        "score": 0.281,
         "pass_rate": 0.667,
         "smoothed_pass_rate": 0.6,
         "pass": 2,
         "fail": 1,
         "tested": 3,
-        "parsed_nodes": 335,
+        "parsed_nodes": 323,
         "consecutive_dead": 0,
         "recommendation": "observe",
         "name": "ermaozi-get_subscribe"
+      },
+      {
+        "score": 0.262,
+        "pass_rate": 1.0,
+        "smoothed_pass_rate": 0.667,
+        "pass": 1,
+        "fail": 0,
+        "tested": 1,
+        "parsed_nodes": 165,
+        "consecutive_dead": 0,
+        "recommendation": "observe",
+        "name": "tg-LonUp_M"
       },
       {
         "score": 0.255,
@@ -496,7 +496,7 @@
         "pass": 0,
         "fail": 0,
         "tested": 0,
-        "parsed_nodes": 3998,
+        "parsed_nodes": 3999,
         "consecutive_dead": 0,
         "recommendation": "observe",
         "name": "MatinGhanbari-all-sub"
@@ -514,18 +514,6 @@
         "consecutive_dead": 0,
         "recommendation": "observe",
         "name": "Mr8AHAL"
-      },
-      {
-        "score": 0.175,
-        "pass_rate": null,
-        "smoothed_pass_rate": 0.5,
-        "pass": 0,
-        "fail": 0,
-        "tested": 0,
-        "parsed_nodes": 10,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "name": "Pawdroid"
       },
       {
         "score": 0.175,
@@ -594,6 +582,18 @@
         "pass": 0,
         "fail": 0,
         "tested": 0,
+        "parsed_nodes": 12,
+        "consecutive_dead": 0,
+        "recommendation": "observe",
+        "name": "tg-DirectVPN"
+      },
+      {
+        "score": 0.175,
+        "pass_rate": null,
+        "smoothed_pass_rate": 0.5,
+        "pass": 0,
+        "fail": 0,
+        "tested": 0,
         "parsed_nodes": 1,
         "consecutive_dead": 0,
         "recommendation": "observe",
@@ -606,10 +606,10 @@
         "pass": 0,
         "fail": 0,
         "tested": 0,
-        "parsed_nodes": 6,
+        "parsed_nodes": 12,
         "consecutive_dead": 0,
         "recommendation": "observe",
-        "name": "tg-ShadowsocksM"
+        "name": "tg-PrivateVPNs"
       },
       {
         "score": 0.175,
@@ -618,10 +618,10 @@
         "pass": 0,
         "fail": 0,
         "tested": 0,
-        "parsed_nodes": 11,
+        "parsed_nodes": 8,
         "consecutive_dead": 0,
         "recommendation": "observe",
-        "name": "tg-freeiranianv2rey"
+        "name": "tg-ShadowsocksM"
       }
     ]
   },
@@ -635,9 +635,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.24,
+        "duration": 6.78,
         "error": "HTTP 404",
-        "consecutive_dead": 119
+        "consecutive_dead": 120
       },
       {
         "url": "https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/yudou66.txt",
@@ -646,9 +646,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.24,
+        "duration": 6.72,
         "error": "HTTP 404",
-        "consecutive_dead": 119
+        "consecutive_dead": 120
       },
       {
         "url": "https://raw.githubusercontent.com/snakem982/proxypool/main/source/clash-meta.yaml",
@@ -657,9 +657,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.24,
+        "duration": 6.74,
         "error": "HTTP 404",
-        "consecutive_dead": 496
+        "consecutive_dead": 497
       },
       {
         "url": "https://raw.githubusercontent.com/mfuu/v2ray/master/v2ray",
@@ -668,9 +668,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.24,
+        "duration": 6.45,
         "error": "HTTP 404",
-        "consecutive_dead": 321
+        "consecutive_dead": 322
       },
       {
         "url": "https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/yudou66.yaml",
@@ -679,9 +679,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 4.94,
+        "duration": 7.91,
         "error": "HTTP 404",
-        "consecutive_dead": 119
+        "consecutive_dead": 120
       },
       {
         "url": "https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/nodefree.yaml",
@@ -690,9 +690,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.24,
+        "duration": 6.45,
         "error": "HTTP 404",
-        "consecutive_dead": 119
+        "consecutive_dead": 120
       },
       {
         "url": "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt",
@@ -701,9 +701,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.24,
+        "duration": 5.14,
         "error": "HTTP 404",
-        "consecutive_dead": 100
+        "consecutive_dead": 101
       },
       {
         "url": "https://github.com/Delta-Kronecker/V2ray-Config/raw/refs/heads/main/config/all_configs.txt",
@@ -712,9 +712,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 5.21,
+        "duration": 6.2,
         "error": "HTTP 404",
-        "consecutive_dead": 34
+        "consecutive_dead": 35
       },
       {
         "url": "https://raw.githubusercontent.com/nscl5/5/refs/heads/main/configs/all.txt",
@@ -723,9 +723,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 4.63,
+        "duration": 4.91,
         "error": "HTTP 404",
-        "consecutive_dead": 326
+        "consecutive_dead": 327
       },
       {
         "url": "https://raw.githubusercontent.com/FreeFolksOn/abc-configs-free-vpn-proxy-list/main/README.md",
@@ -734,9 +734,9 @@
         "ok": false,
         "nodes": 0,
         "bytes": 0,
-        "duration": 2.16,
+        "duration": 3.58,
         "error": "HTTP 404",
-        "consecutive_dead": 357
+        "consecutive_dead": 358
       },
       {
         "url": "https://t.me/s/ViProxys",
@@ -744,10 +744,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 9604,
-        "duration": 2.68,
+        "bytes": 9603,
+        "duration": 2.21,
         "error": "",
-        "consecutive_dead": 130
+        "consecutive_dead": 131
       },
       {
         "url": "https://t.me/s/Letiranbreath",
@@ -755,10 +755,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 9673,
-        "duration": 1.4,
+        "bytes": 9674,
+        "duration": 2.0,
         "error": "",
-        "consecutive_dead": 501
+        "consecutive_dead": 502
       },
       {
         "url": "https://t.me/s/shadowproxy66",
@@ -766,10 +766,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 118324,
-        "duration": 1.15,
+        "bytes": 99192,
+        "duration": 0.39,
         "error": "",
-        "consecutive_dead": 48
+        "consecutive_dead": 49
       },
       {
         "url": "https://t.me/s/CaV2ray",
@@ -777,10 +777,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 21816,
-        "duration": 0.16,
+        "bytes": 21819,
+        "duration": 0.13,
         "error": "",
-        "consecutive_dead": 245
+        "consecutive_dead": 246
       },
       {
         "url": "https://t.me/s/abc_configs",
@@ -788,10 +788,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 26109,
-        "duration": 0.16,
+        "bytes": 26107,
+        "duration": 0.14,
         "error": "",
-        "consecutive_dead": 356
+        "consecutive_dead": 357
       },
       {
         "url": "https://t.me/s/ConfigWireguard",
@@ -799,10 +799,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 40725,
-        "duration": 0.34,
+        "bytes": 65668,
+        "duration": 0.15,
         "error": "",
-        "consecutive_dead": 77
+        "consecutive_dead": 78
       },
       {
         "url": "https://t.me/s/Parsashonam",
@@ -810,10 +810,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 136450,
-        "duration": 0.19,
+        "bytes": 136454,
+        "duration": 0.2,
         "error": "",
-        "consecutive_dead": 348
+        "consecutive_dead": 349
       },
       {
         "url": "https://t.me/s/ArV2ray",
@@ -821,10 +821,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 133771,
-        "duration": 0.22,
+        "bytes": 133772,
+        "duration": 0.42,
         "error": "",
-        "consecutive_dead": 168
+        "consecutive_dead": 169
       },
       {
         "url": "https://t.me/s/AzadNet",
@@ -832,10 +832,10 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 107079,
+        "bytes": 112411,
         "duration": 0.23,
         "error": "",
-        "consecutive_dead": 232
+        "consecutive_dead": 233
       },
       {
         "url": "https://t.me/s/ernoxin_shop",
@@ -844,9 +844,9 @@
         "ok": true,
         "nodes": 0,
         "bytes": 9659,
-        "duration": 0.24,
+        "duration": 0.19,
         "error": "",
-        "consecutive_dead": 379
+        "consecutive_dead": 380
       }
     ],
     "suggestion_summary": {
@@ -868,7 +868,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 501,
+        "consecutive_dead": 502,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -879,7 +879,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 496,
+        "consecutive_dead": 497,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -890,7 +890,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 379,
+        "consecutive_dead": 380,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -901,7 +901,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 357,
+        "consecutive_dead": 358,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -912,7 +912,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 356,
+        "consecutive_dead": 357,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -923,7 +923,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 348,
+        "consecutive_dead": 349,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -934,7 +934,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 326,
+        "consecutive_dead": 327,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -945,7 +945,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 321,
+        "consecutive_dead": 322,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -956,7 +956,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 245,
+        "consecutive_dead": 246,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -967,7 +967,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 232,
+        "consecutive_dead": 233,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -978,7 +978,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 168,
+        "consecutive_dead": 169,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -989,7 +989,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 130,
+        "consecutive_dead": 131,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1000,7 +1000,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1011,7 +1011,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1022,7 +1022,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1033,7 +1033,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1044,7 +1044,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 100,
+        "consecutive_dead": 101,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1055,7 +1055,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 77,
+        "consecutive_dead": 78,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1066,7 +1066,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 48,
+        "consecutive_dead": 49,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1077,7 +1077,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 34,
+        "consecutive_dead": 35,
         "reason": "连续死亡次数 >= 2"
       }
     ],
@@ -1086,17 +1086,17 @@
   "alerts": {
     "low_pass_protocols": [],
     "real_test_errors": {
-      "204": 15,
-      "test_one_timeout": 54,
-      "cn-block": 9,
-      "speed": 10,
-      "geo": 1
+      "204": 29,
+      "geo": 4,
+      "cn-block": 11,
+      "test_one_timeout": 69,
+      "speed": 9
     },
     "tcp_errors": {
-      "ConnectionRefusedError": 1042,
-      "gaierror": 119,
-      "TimeoutError": 7476,
-      "OSError": 232,
+      "ConnectionRefusedError": 1066,
+      "OSError": 238,
+      "TimeoutError": 7121,
+      "gaierror": 245,
       "SSRFBlocked": 3
     },
     "source_disable_candidates": [],
@@ -1109,7 +1109,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 501,
+        "consecutive_dead": 502,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1120,7 +1120,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 496,
+        "consecutive_dead": 497,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1131,7 +1131,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 379,
+        "consecutive_dead": 380,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1142,7 +1142,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 357,
+        "consecutive_dead": 358,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1153,7 +1153,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 356,
+        "consecutive_dead": 357,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1164,7 +1164,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 348,
+        "consecutive_dead": 349,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1175,7 +1175,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 326,
+        "consecutive_dead": 327,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1186,7 +1186,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 321,
+        "consecutive_dead": 322,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1197,7 +1197,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 245,
+        "consecutive_dead": 246,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1208,7 +1208,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 232,
+        "consecutive_dead": 233,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1219,7 +1219,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 168,
+        "consecutive_dead": 169,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1230,7 +1230,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 130,
+        "consecutive_dead": 131,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1241,7 +1241,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1252,7 +1252,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1263,7 +1263,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1274,7 +1274,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 119,
+        "consecutive_dead": 120,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1285,7 +1285,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 100,
+        "consecutive_dead": 101,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1296,7 +1296,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 77,
+        "consecutive_dead": 78,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1307,7 +1307,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 48,
+        "consecutive_dead": 49,
         "reason": "连续死亡次数 >= 2"
       },
       {
@@ -1318,7 +1318,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 34,
+        "consecutive_dead": 35,
         "reason": "连续死亡次数 >= 2"
       }
     ]
