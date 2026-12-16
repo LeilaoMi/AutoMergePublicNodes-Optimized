@@ -37,6 +37,10 @@ permissions:
 env:
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  SINGBOX_VERSION: v1.14.9
+  SINGBOX_SHA256: 24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33
+  MIHOMO_VERSION: v1.19.35
+  MIHOMO_SHA256: 1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a
 
 concurrency:
   group: update-nodes
@@ -47,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4 # zizmor: ignore[artipacked] 该任务需要推送提交
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] 该任务需要推送提交
 
       - name: Restore state from data branch
         # 大文件（全量池、geo 缓存、稳定性历史）放在 data 分支，每轮只保留一个提交，不再撑大 main 的历史
@@ -70,57 +74,22 @@ jobs:
           python-version: '3.12'
           cache: pip
 
-      - run: pip install --only-binary=":all:" -r requirements.txt
+      - run: pip install --require-hashes --only-binary=":all:" -r requirements.txt
 
-      - name: Get sing-box version
-        id: sb-version
-        run: |
-          set -euo pipefail
-          VERSION=$(curl --proto '=https' --tlsv1.2 -fsSL -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            https://api.github.com/repos/SagerNet/sing-box/releases/latest | jq -r '.tag_name')
-          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
-            echo "::error::Failed to fetch sing-box version"
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Latest sing-box: $VERSION"
-
-      - name: Cache sing-box binary
-        id: cache-sb
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ./sing-box
-          key: sing-box-${{ runner.os }}-${{ steps.sb-version.outputs.version }}
-
-      - name: Download sing-box
-        if: steps.cache-sb.outputs.cache-hit != 'true'
+      - name: Download sing-box (pinned + SHA256)
         env:
-          VERSION: ${{ steps.sb-version.outputs.version }}
+          VERSION: ${{ env.SINGBOX_VERSION }}
+          EXPECTED_SHA256: ${{ env.SINGBOX_SHA256 }}
         run: |
           set -euo pipefail
           VER_NUM="${VERSION#v}"
-          # Try download, fallback to cache if fails
-          if curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/${VERSION}/sing-box-${VER_NUM}-linux-amd64.tar.gz"; then
-            tar -xzf sb.tar.gz
-            mv "sing-box-${VER_NUM}-linux-amd64/sing-box" ./sing-box
-            chmod +x ./sing-box
-          else
-            echo "::warning::sing-box download failed, trying fallback versions"
-            for FALLBACK_VER in "v1.11.15" "v1.10.7" "v1.9.7"; do
-              FV="${FALLBACK_VER#v}"
-              if curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/${FALLBACK_VER}/sing-box-${FV}-linux-amd64.tar.gz"; then
-                tar -xzf sb.tar.gz
-                mv "sing-box-${FV}-linux-amd64/sing-box" ./sing-box
-                chmod +x ./sing-box
-                echo "Using fallback sing-box ${FALLBACK_VER}"
-                break
-              fi
-            done
-            if [ ! -f ./sing-box ]; then
-              echo "::error::All sing-box download attempts failed"
-              exit 1
-            fi
-          fi
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz \
+            "https://github.com/SagerNet/sing-box/releases/download/${VERSION}/sing-box-${VER_NUM}-linux-amd64.tar.gz"
+          echo "${EXPECTED_SHA256}  sb.tar.gz" | sha256sum -c -
+          tar -xzf sb.tar.gz
+          mv "sing-box-${VER_NUM}-linux-amd64/sing-box" ./sing-box
+          chmod +x ./sing-box
+          ./sing-box version | head -1
 
       - name: Audit sources
         run: |
@@ -134,8 +103,26 @@ jobs:
       - name: Config validation
         run: python tools/validate_config.py --sources config/sources.yaml --filter-rules config/filter_rules.yaml --scoring-rules 'config/scoring*.yaml'
 
+      - name: Download mihomo (config validation, pinned + SHA256)
+        env:
+          VERSION: ${{ env.MIHOMO_VERSION }}
+          EXPECTED_SHA256: ${{ env.MIHOMO_SHA256 }}
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o mihomo.gz \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${VERSION}/mihomo-linux-amd64-${VERSION}.gz"
+          echo "${EXPECTED_SHA256}  mihomo.gz" | sha256sum -c -
+          gunzip -c mihomo.gz > ./mihomo
+          chmod +x ./mihomo
+          ./mihomo -v | head -1
+
       - name: Unit tests
-        run: python -m unittest -v tests.test_regressions
+        env:
+          SINGBOX_BIN: ./sing-box
+          MIHOMO_BIN: ./mihomo
+        run: |
+          node --test tests/test_frontend_exports.mjs
+          python -m unittest discover -s tests -v
 
       - name: Run pipeline
         env:
@@ -159,6 +146,39 @@ jobs:
             --min-retain-ratio "$MIN_RETAIN_RATIO" \
             --repo "${{ github.repository }}" \
             --branch "$DEFAULT_BRANCH"
+
+      - name: Regenerate preserved outputs from retained YAML
+        run: |
+          python tools/regenerate_preserved_outputs.py \
+            --output-dir output \
+            --repo-path "${{ github.repository }}" \
+            --branch "$DEFAULT_BRANCH"
+
+      - name: Validate generated outputs with real clients
+        env:
+          MIHOMO_HOME: ${{ runner.temp }}/mihomo-home
+        run: |
+          set -euo pipefail
+          mkdir -p "$MIHOMO_HOME"
+          python tools/validate_outputs.py \
+            --output-dir output --prefixes verified global \
+            --sing-box ./sing-box --mihomo ./mihomo --mihomo-home "$MIHOMO_HOME"
+
+      - name: Validate all pool output (non-blocking)
+        env:
+          MIHOMO_HOME: ${{ runner.temp }}/mihomo-home
+        run: |
+          set -euo pipefail
+          mkdir -p "$MIHOMO_HOME"
+          ALL_VALID_FLAG="${RUNNER_TEMP:-/tmp}/all-valid"
+          rm -f "$ALL_VALID_FLAG"
+          if python tools/validate_outputs.py \
+            --output-dir output --prefixes all \
+            --sing-box ./sing-box --mihomo ./mihomo --mihomo-home "$MIHOMO_HOME"; then
+            touch "$ALL_VALID_FLAG"
+          else
+            echo "::warning::all pool output failed client validation; publishing verified/global only"
+          fi
 
       - name: Build health report
         run: |
@@ -201,7 +221,42 @@ jobs:
           git fetch origin "$BRANCH"
 
           # 1) 大文件发布到 data 分支：孤立单提交 + 强推，历史不增长
-          DATA_FILES="all.txt all.yaml all.json all.urls all.converter.md geo_cache.json node_stability.json score_details.json china_cache.json"
+          # all 未真测：校验失败时保留 data 分支上一版 all.*，不能撤下已发布的订阅
+          ALL_FILES="all.txt all.yaml all.json all.urls all.converter.md"
+          DATA_FILES="geo_cache.json node_stability.json score_details.json china_cache.json"
+          if [ -f "${RUNNER_TEMP:-/tmp}/all-valid" ]; then
+            DATA_FILES="$ALL_FILES $DATA_FILES"
+          else
+            echo "::warning::all pool output failed client validation; keeping previously published all.* from data branch"
+            # 旧快照未能确认或读到时必须中止：强推残缺树会把已发布的 all.* 直接撤下，
+            # 网页镜像、订阅链接和依赖 all.yaml 的 PR 校验都会失去输入
+            if ! REMOTE_DATA=$(git ls-remote --heads origin data); then
+              echo "::error::cannot check whether origin/data exists; refusing to publish a data branch without the previous all.* files"
+              exit 1
+            fi
+            if [ -n "$REMOTE_DATA" ]; then
+              if ! git fetch --depth 1 origin data; then
+                echo "::error::origin/data exists but fetch failed; refusing to publish a data branch without the previous all.* files"
+                exit 1
+              fi
+              PREV_ALL_DIR=$(mktemp -d)
+              for f in $ALL_FILES; do
+                if ! git cat-file -e "FETCH_HEAD:output/$f" 2>/dev/null; then
+                  continue
+                fi
+                if ! git show "FETCH_HEAD:output/$f" > "$PREV_ALL_DIR/$f"; then
+                  echo "::error::origin/data has output/$f but it cannot be read; refusing to publish a data branch without it"
+                  rm -rf "$PREV_ALL_DIR"
+                  exit 1
+                fi
+                mv "$PREV_ALL_DIR/$f" "output/$f"
+                DATA_FILES="$DATA_FILES $f"
+              done
+              rm -rf "$PREV_ALL_DIR"
+            else
+              echo "::warning::origin has no data branch yet; no previously published all.* to keep"
+            fi
+          fi
           DATA_PATHS=""
           for f in $DATA_FILES; do
             [ -f "output/$f" ] && DATA_PATHS="$DATA_PATHS output/$f"
@@ -220,7 +275,7 @@ jobs:
           for f in $DATA_FILES; do
             git rm -q --cached --ignore-unmatch "output/$f"
           done
-          git add output/ README.md 2>/dev/null || true
+          git add output/ README.md config/sources.yaml 2>/dev/null || true
           if git diff --staged --quiet; then
             echo "no changes"
           else

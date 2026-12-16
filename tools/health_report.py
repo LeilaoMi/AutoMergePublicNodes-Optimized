@@ -84,8 +84,8 @@ def _audit_prefix(output_dir: Path, prefix: str) -> dict[str, Any]:
         singbox = _load_json(paths["json"])
         clash = _load_yaml(paths["yaml"])
         outbounds = [ob for ob in singbox.get("outbounds", []) if isinstance(ob, dict)]
-        node_outbounds = [ob for ob in outbounds if ob.get("type") not in {"selector", "url-test", "direct"}]
-        tags = [str(ob.get("tag", "")) for ob in node_outbounds]
+        node_outbounds = [ob for ob in outbounds if ob.get("type") not in {"selector", "url-test", "urltest", "direct"}]
+        tags = [str(ob.get("tag", "")) for ob in outbounds]
         proxies = [p for p in clash.get("proxies", []) if isinstance(p, dict)]
         proxy_names = [str(p.get("name", "")) for p in proxies]
         groups = [g for g in clash.get("proxy-groups", []) if isinstance(g, dict)]

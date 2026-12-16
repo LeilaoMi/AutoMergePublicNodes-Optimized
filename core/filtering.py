@@ -146,6 +146,8 @@ def is_ssrf_target(server: str) -> bool:
         ip = ipaddress.ip_address(server)
     except ValueError:
         return False  # 域名交给 TCP 层 DNS 解析后的连接处理
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified:
         return True
     if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_RANGE:

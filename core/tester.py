@@ -26,6 +26,7 @@ from typing import Any
 import aiohttp
 from aiohttp_socks import ProxyConnector
 
+from core.generator import node_to_singbox
 from core.parser import Node
 
 # 测试目标 4 层
@@ -112,20 +113,22 @@ def _find_free_port(start: int, end: int) -> int:
     raise RuntimeError("no free port available")
 
 
-def build_singbox_config(node: Node, socks_port: int) -> dict:
-    """构造 sing-box 临时配置：SOCKS5 入站 + 节点出站
+def build_singbox_config(node: Node, socks_port: int) -> dict[str, Any] | None:
+    """构造 sing-box 临时配置：SOCKS5 入站 + 节点出站；sing-box 无法表达的节点返回 None。
 
     §1.6 (紧急修复) — sing-box 1.11+ 移除了 inbound 上的 sniff 字段, 移到 route rule action
     之前用 {inbound: sniff: True} 在 1.13+ 报 "legacy inbound fields are deprecated" + exit 1
     新格式: inbounds 只保留 type/tag/listen/listen_port
     """
+    outbound = node_to_singbox(node)
+    if outbound is None:
+        return None
     inbound = {
         "type": "socks",
         "tag": "socks-in",
         "listen": "127.0.0.1",
         "listen_port": socks_port,
     }
-    outbound = node.to_singbox()
     return {
         "log": {"level": "error"},
         "inbounds": [inbound],
@@ -214,13 +217,21 @@ class SingBoxTester:
             result.error = "no free ports"
             return result
 
+        config = build_singbox_config(node, port)
+        if config is None:
+            raw_tp = node.raw.get("transport")
+            transport = str(raw_tp.get("type", node.type)) if isinstance(raw_tp, dict) else node.type
+            result.error = f"unsupported-transport:{transport}"
+            result.error_detail = build_error_detail(result.error)
+            return result
+
         # 写临时配置
         tmpdir = tempfile.mkdtemp(prefix="sb-")
         config_path = os.path.join(tmpdir, "config.json")
         stderr_path = os.path.join(tmpdir, "sb.err")
         try:
             with open(config_path, "w") as f:
-                json.dump(build_singbox_config(node, port), f)
+                json.dump(config, f)
         except Exception as e:
             result.error = f"config: {e}"
             shutil.rmtree(tmpdir, ignore_errors=True)

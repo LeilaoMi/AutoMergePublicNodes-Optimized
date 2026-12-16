@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12-blue)](requirements.txt)
 [![节点更新](https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized/actions/workflows/update.yml/badge.svg)](https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized/actions/workflows/update.yml)
 
-每 6 小时从 100 多个公开订阅源收集节点，用 sing-box 逐个做真实代理连接测试，再用海内探针检查能否连上，最后输出可直接导入客户端的订阅。
+定时从 100 多个公开订阅源收集节点，用 sing-box 逐个做真实代理连接测试，再用海内探针检查能否连上，最后输出可直接导入客户端的订阅。cron 设为每 6 小时一次，但 GitHub Actions 定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。
 
 > 仅供学习研究。公开节点来源不明、随时失效，可能记录流量，请勿用于登录重要账号或传输敏感信息，并自行评估合规风险。
 
@@ -153,8 +153,8 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 ### 防止输出突然缩水
 
 - 本轮 verified 或 global 少于上一轮的一半时，保留上一轮的文件；最多连续保留 3 轮，避免节点真的变少时一直发布旧数据。
-- 海内检查完全失败（GlobalPing 故障或额度耗尽）时，verified 保留上一轮，不会把未经当地验证的节点当作 verified 发布。
-- 真测全部失败时降级为 TCP 结果，避免订阅变空，并在 `stats.json` 里标记 `degraded_mode`。
+- 海内检查完全失败（GlobalPing 故障或额度耗尽）时，verified 会一直保留上一轮，不会把未经当地验证的节点当作 verified 发布。
+- 真测全部失败时进入降级模式（`stats.json` 标记 `degraded_mode`）：verified 和 global 保留上一轮，不把未经真测的 TCP 可达节点当作已测节点发布；没有上一轮时该档位输出为空，`all.*` 仍保留全量池。
 
 ---
 
@@ -191,7 +191,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 ## 自动运行
 
-- **时间**：每 6 小时一次，当地时间约 01:23、07:23、13:23、19:23（GitHub 的定时任务可能晚几分钟到几十分钟）。一轮约 5 到 8 分钟。
+- **时间**：cron 配置为每 6 小时一次（北京时间 02:23、08:23、14:23、20:23），但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
 - **手动运行**：`Actions → 更新节点 → Run workflow`，可调 `top_n`（默认 300，上限 1000）、`test_limit`（默认 3000，上限 5000）、`min_retain_ratio`（默认 0.5，0 为关闭缩水保护）。
 - **只有 main 分支的运行会提交结果**，在其他分支手动运行只做测试，不会推送。
 - 失败时自动开 Issue，下一次成功后自动关闭。
@@ -234,7 +234,7 @@ python tools/local_filter.py --input output/global.urls --output-prefix local_ve
 
 ## 维护订阅源
 
-订阅源在 `config/sources.yaml`。每轮开始前会审计所有源，连续 20 轮抓不到节点的源自动停用。新增源前建议确认：能访问、能解析出节点、和现有源相比有去重后的新增，大体量源设置 `max_nodes`。
+订阅源在 `config/sources.yaml`。每轮开始前会审计所有源，连续 20 轮抓不到节点的源自动停用，禁用状态会写回 `config/sources.yaml` 并随产物一起提交。新增源前建议确认：能访问、能解析出节点、和现有源相比有去重后的新增，大体量源设置 `max_nodes`。
 
 清理建议默认只读，真要停用需要显式确认：
 

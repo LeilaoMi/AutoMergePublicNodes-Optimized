@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'core/**'
+      - 'main.py'
+      - 'config/**'
+      - 'requirements.txt'
+      - 'tools/**'
+      - 'tests/**'
+      - 'docs/index.html'
+      - 'docs/exporter.js'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SINGBOX_VERSION: v1.14.9
+  SINGBOX_SHA256: 24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33
+  MIHOMO_VERSION: v1.19.35
+  MIHOMO_SHA256: 1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install --require-hashes --only-binary=":all:" -r requirements.txt
+          pip install --only-binary=":all:" "ruff==0.17.7" "basedpyright==1.40.2"
+
+      - name: Download sing-box (pinned + SHA256)
+        run: |
+          set -euo pipefail
+          VER="${SINGBOX_VERSION#v}"
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/${SINGBOX_VERSION}/sing-box-${VER}-linux-amd64.tar.gz"
+          echo "${SINGBOX_SHA256}  sb.tar.gz" | sha256sum -c -
+          tar -xzf sb.tar.gz
+          mv "sing-box-${VER}-linux-amd64/sing-box" ./sing-box
+          chmod +x ./sing-box
+          ./sing-box version | head -1
+
+      - name: Download mihomo (pinned + SHA256)
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o mihomo.gz "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-${MIHOMO_VERSION}.gz"
+          echo "${MIHOMO_SHA256}  mihomo.gz" | sha256sum -c -
+          gunzip -c mihomo.gz > ./mihomo
+          chmod +x ./mihomo
+          ./mihomo -v | head -1
+
+      - name: Compile, import contract, config validation
+        run: |
+          python -m compileall -q main.py core tools tests
+          python tools/import_contract.py
+          python tools/validate_config.py --sources config/sources.yaml --filter-rules config/filter_rules.yaml --scoring-rules 'config/scoring*.yaml'
+
+      - name: Ruff
+        run: python -m ruff check .
+
+      - name: Basedpyright
+        run: python -m basedpyright
+
+      - name: Python tests
+        env:
+          SINGBOX_BIN: ./sing-box
+          MIHOMO_BIN: ./mihomo
+        run: python -m unittest discover -s tests -v
+
+      - name: Frontend export tests
+        env:
+          SINGBOX_BIN: ./sing-box
+        run: node --test tests/test_frontend_exports.mjs
+
+      - name: Client validation gate (real data)
+        env:
+          MIHOMO_HOME: ${{ runner.temp }}/mihomo-home
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o /tmp/all.yaml "https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/output/all.yaml"
+          mkdir -p "$MIHOMO_HOME"
+          python tools/validate_outputs.py \
+            --generate-from-clash /tmp/all.yaml \
+            --output-dir "${{ runner.temp }}/real-out" \
+            --sing-box ./sing-box --mihomo ./mihomo --mihomo-home "$MIHOMO_HOME"
