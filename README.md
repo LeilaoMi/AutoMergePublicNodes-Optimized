@@ -174,7 +174,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 | `health_report.md` / `.json` | 健康检查（ok / warning / critical） |
 | `daily_report.md` | 给人看的每日摘要 |
 | `source_scores.md`、`source_cleanup_suggestions.{md,json}`、`source_audit.json`、`source_discovery.json` | 订阅源评分、清理建议、审计结果、新源发现 |
-| `source_discovery_log.json` | 每周自动发现的运行记录（每次新增的来源、各候选的判定原因，保留最近 30 次） |
+| `source_discovery_log.json` | 长期发现日志：只在当轮有新源入库时新增一条记录（来源、各候选判定原因），保留最近 30 次 |
 | `scoring_profiles.md` | 各评分模板对比 |
 | `trend_history.json` | 最近 30 轮的趋势 |
 
@@ -262,7 +262,12 @@ python tools/suggest_source_cleanup.py --output-dir output --sources config/sour
 python tools/discover_new_sources.py --singbox ./sing-box
 ```
 
-确认结果后再加 `--apply` 才会写 `config/sources.yaml` 和发现日志。路径不在命令行传入：工具只读写仓库内的 `config/sources.yaml`、`output/source_discovery_log.json` 和只作 artifact 的 `output/source_discovery_report.json`。
+确认结果后再加 `--apply` 才会写 `config/sources.yaml` 和长期日志 `output/source_discovery_log.json`。路径不在命令行传入：工具只读写这三个仓库内文件。
+
+两类记录别混：
+
+- `output/source_discovery_log.json`：长期日志，只在**有新源入库**时追加一条，跟配置一起提交。
+- `output/source_discovery_report.json`：单次运行的完整报告（含每个候选的拒绝原因），每次运行都会生成，dry run 也有；已被 `.gitignore` 排除，只在 Actions 运行的 artifact `source-discovery-report` 里查看。某一周零新增时，去那里看这一轮为什么没放进任何源。
 
 ---
 

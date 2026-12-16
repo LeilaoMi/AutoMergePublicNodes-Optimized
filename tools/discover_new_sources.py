@@ -55,6 +55,7 @@ from core.discovery import (
     repo_rejection_reason,
     select_candidate_paths,
     select_sample,
+    sources_list_is_valid,
     unique_source_name,
     url_rejection_reason,
 )
@@ -198,11 +199,13 @@ def prepare_context(
         config_text = config_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise DiscoveryError(f"读取 {config_path} 失败：{exc}") from exc
-    entries = load_sources_entries(config_text)
-    if not entries:
+    if not sources_list_is_valid(config_text):
         raise DiscoveryError(f"{config_path} 里没有可解析的 sources 列表")
+    entries = load_sources_entries(config_text)
     current_urls = extract_source_urls(config_text)
     disabled_urls = disabled_source_urls(config_text)
+    if history_commits <= 0:
+        raise DiscoveryError("--history-commits 必须为正数，否则历史黑名单不完整")
     errors_before = len(client.errors)
     history = client.list_file_commits(repo, repo_config_path, history_commits)
     if history.truncated:
@@ -407,6 +410,12 @@ def _pin_node_to(node: Node, ip: str) -> Node:
             transport["headers"] = headers
         elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():
             transport["host"] = node.server
+        elif kind == "h2":
+            hosts = transport.get("host")
+            empty = not hosts or (isinstance(hosts, list) and not any(str(item).strip() for item in hosts))
+            tls_enabled = isinstance(tls, dict) and bool(tls.get("enabled"))
+            if empty and not tls_enabled:
+                transport["host"] = [f"{node.server}:{node.server_port}"]
         raw["transport"] = transport
     return replace(node, server=ip, raw=raw)
 
@@ -743,7 +752,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--test-concurrency", type=int, default=8)
     parser.add_argument("--test-timeout", type=float, default=20.0)
     parser.add_argument("--min-latency", type=float, default=30.0, help="低于该延迟视为可疑节点（与主流水线一致）")
-    parser.add_argument("--deadline-seconds", type=float, default=900.0, help="本轮总时间预算")
+    parser.add_argument(
+        "--deadline-seconds",
+        type=float,
+        default=900.0,
+        help="超过该时长后不再启动新的候选评估；已在跑的候选会跑完（准备与搜索阶段不受此限）",
+    )
     parser.add_argument("--github-token", default="", help="默认读 GITHUB_TOKEN，其次 GH_TOKEN")
     return parser
 

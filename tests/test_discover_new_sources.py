@@ -45,11 +45,13 @@ from core.discovery import (
     extract_whitelisted_urls,
     historical_removed_urls,
     load_discovery_log,
+    load_sources_entries,
     normalize_source_url,
     parse_api_time,
     repo_rejection_reason,
     select_candidate_paths,
     select_sample,
+    sources_list_is_valid,
     unique_source_name,
     url_rejection_reason,
 )
@@ -241,11 +243,26 @@ class UrlGateTests(unittest.TestCase):
         )
         self.assertEqual(url_rejection_reason("https://raw.githubusercontent.com:bad/o/r/main/sub.txt"), "url-invalid")
 
-    def test_rejects_percent_encoded_path(self):
-        # fetcher.Source.resolved_url 会把含 % 的 URL 当日期模板交给 strftime
+    def test_rejects_percent_encoded_url(self):
+        # fetcher.Source.resolved_url 会把含 % 的整个 URL 当日期模板交给 strftime
         self.assertEqual(
             url_rejection_reason("https://raw.githubusercontent.com/o/r/main/dir%20with%20space/sub.txt"),
-            "url-encoded-path",
+            "url-encoded-url",
+        )
+        # 查询参数里的百分号同样会被 strftime 改写
+        self.assertEqual(
+            url_rejection_reason("https://raw.githubusercontent.com/o/r/main/sub.txt?path=a%2Fb"),
+            "url-encoded-url",
+        )
+
+    def test_normalize_drops_default_https_port(self):
+        self.assertEqual(
+            normalize_source_url("https://raw.githubusercontent.com:443/o/r/main/sub.txt"),
+            "https://raw.githubusercontent.com/o/r/main/sub.txt",
+        )
+        self.assertEqual(
+            normalize_source_url("https://raw.githubusercontent.com:8443/o/r/main/sub.txt"),
+            "https://raw.githubusercontent.com:8443/o/r/main/sub.txt",
         )
 
     def test_extract_whitelisted_urls_filters_and_dedupes(self):
@@ -371,10 +388,16 @@ class NodeGateTests(unittest.TestCase):
         self.assertEqual(reason, "too-few-net-new-nodes:5<10")
 
     def test_select_sample_spreads_protocols(self):
-        nodes = parse_content(_node_text(30))
+        # 20 个 vless（优先级最高）+ 2 个 ss（优先级最低，排序后落在名额之外）
+        text = _node_text(20) + "\n" + "\n".join(
+            f"ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ{index}=@198.18.0.{index + 1}:8388#ss{index}" for index in range(2)
+        )
+        nodes = parse_content(text)
+        self.assertGreater(len(nodes), 20)
         sample = select_sample(nodes, 5)
         self.assertEqual(len(sample), 5)
         self.assertEqual(len({node.fingerprint() for node in sample}), 5)
+        self.assertEqual(len({node.type for node in sample}), 2)  # ss 也拿到名额
 
     def test_select_sample_returns_all_when_small(self):
         nodes = parse_content(_node_text(3))
@@ -427,6 +450,30 @@ class CapacityAndConfigTests(unittest.TestCase):
         appended = append_source_entries(original, [entry])
         self.assertTrue(appended.startswith(original))
         self.assertIn("- url: https://b/2\n  name: b\n  kind: url\n  discovered: 2026-12-21\n", appended)
+
+    def test_append_reuses_two_space_indent(self):
+        original = "sources:\n  - url: https://a/1\n    name: a\n    kind: url\n"
+        appended = append_source_entries(original, [{"url": "https://b/2", "name": "b", "kind": "url"}])
+        self.assertIn("  - url: https://b/2\n    name: b\n    kind: url\n", appended)
+        tmp = Path(tempfile.mkdtemp()) / "sources.yaml"
+        self.addCleanup(shutil.rmtree, tmp.parent, ignore_errors=True)
+        tmp.write_text(appended, encoding="utf-8")
+        self.assertEqual(validate_sources(str(tmp)), [])
+
+    def test_append_expands_inline_empty_list(self):
+        appended = append_source_entries(
+            "sources: []\n", [{"url": "https://b/2", "name": "b", "kind": "url", "discovered": "2026-12-21"}]
+        )
+        tmp = Path(tempfile.mkdtemp()) / "sources.yaml"
+        self.addCleanup(shutil.rmtree, tmp.parent, ignore_errors=True)
+        tmp.write_text(appended, encoding="utf-8")
+        self.assertEqual(validate_sources(str(tmp)), [])
+        self.assertEqual(load_sources_entries(appended)[0]["url"], "https://b/2")
+
+    def test_sources_list_validity(self):
+        self.assertTrue(sources_list_is_valid("sources: []\n"))
+        self.assertTrue(sources_list_is_valid("sources:\n- url: https://a/1\n"))
+        self.assertFalse(sources_list_is_valid("sources: [\n"))
 
     def test_append_without_trailing_newline(self):
         original = "sources:\n- url: https://a/1"
@@ -585,6 +632,20 @@ class GitHubClientTests(unittest.TestCase):
         history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=5)
         self.assertEqual(history.shas, ["sha0", "sha1"])
         self.assertFalse(history.truncated)
+
+    def test_list_file_commits_marks_page_cap_as_truncated(self):
+        # 每页都满 100 条，10 页用满仍无法确认末页 → 必须标截断
+        commits = [{"sha": f"sha{index}"} for index in range(100)]
+        client = GitHubClient(transport=_transport([("/commits?", commits)]))
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=1000)
+        self.assertEqual(len(history.shas), 1000)
+        self.assertTrue(history.truncated)
+
+    def test_list_file_commits_non_positive_limit_is_truncated(self):
+        client = GitHubClient(transport=_transport([("/commits?", [{"sha": "sha0"}])]))
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=0)
+        self.assertEqual(history.shas, [])
+        self.assertTrue(history.truncated)
 
     def test_list_file_commits_stops_on_error(self):
         client = GitHubClient(transport=lambda url: (500, b""))
@@ -765,6 +826,14 @@ class RunDiscoveryTests(unittest.TestCase):
             "too-few-net-new-nodes"
         ))
         self.assertNotIn("https://raw.githubusercontent.com/owner3/repo3/main/sub.txt", reasons)
+
+    def test_empty_sources_list_can_take_first_source(self):
+        self.config.write_text("sources: []\n", encoding="utf-8")
+        report = self._run(self._args("--apply"), self._deps())
+        self.assertTrue(report["written"])
+        self.assertEqual(report["active_sources_before"], 0)
+        self.assertEqual(len(report["accepted"]), 2)
+        self.assertEqual(validate_sources(str(self.config)), [])
 
     def test_dry_run_writes_nothing(self):
         report = self._run(self._args(), self._deps())
@@ -1003,6 +1072,16 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(pinned.server, "93.184.216.34")
         self.assertEqual(pinned.raw["tls"]["server_name"], "node.example")
         self.assertEqual(node.raw["tls"]["server_name"], "")  # 原节点不被修改
+
+    def test_pin_fills_h2_default_host_without_tls(self):
+        from tools.discover_new_sources import _pin_node_to
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:8080?encryption=none&type=http&path=%2Fh2#a"
+        )[0]
+        node.raw["transport"]["host"] = []
+        pinned = _pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.raw["transport"]["host"], ["node.example:8080"])
 
     def test_passed_flags_use_node_identity_not_fingerprint(self):
         from core.tester import TestResult

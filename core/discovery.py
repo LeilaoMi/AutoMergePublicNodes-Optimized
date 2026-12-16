@@ -179,7 +179,11 @@ def normalize_source_url(url: str) -> str:
     host = (parts.hostname or "").lower().rstrip(".")
     if not host:
         return raw
-    netloc = host if port is None else f"{host}:{port}"
+    # https 的默认端口不参与去重：`:443` 与省略端口访问的是同一个端点
+    if port is None or (parts.scheme.lower() == "https" and port == 443):
+        netloc = host
+    else:
+        netloc = f"{host}:{port}"
     query = f"?{parts.query}" if parts.query else ""
     return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
 
@@ -222,10 +226,10 @@ def url_rejection_reason(url: str) -> str | None:
         return "url-path-too-shallow"
     if any(not segment.isascii() for segment in segments):
         return "url-non-ascii-path"
-    # fetcher.Source.resolved_url 把含 % 的 URL 当作日期模板交给 strftime，
-    # 百分号编码的路径写入配置后会被改写成另一个地址，所以试抓前直接拒掉
-    if "%" in parts.path:
-        return "url-encoded-path"
+    # fetcher.Source.resolved_url 把含 % 的整个 URL 交给 strftime（查询参数也会被改写），
+    # 所以任何位置有百分号编码都在试抓前拒掉
+    if "%" in raw:
+        return "url-encoded-url"
     return None
 
 
@@ -445,24 +449,84 @@ def build_source_entry(source: AcceptedSource, discovered: date) -> dict[str, An
     }
 
 
-def render_source_entries(entries: Sequence[Mapping[str, Any]]) -> str:
+_SOURCES_KEY_RE = re.compile(r"^(?P<indent>[ \t]*)sources[ \t]*:(?P<rest>.*)$")
+
+
+def _render_source_items(entries: Sequence[Mapping[str, Any]], indent: str) -> list[str]:
     lines: list[str] = []
     for entry in entries:
-        lines.append(f"- url: {entry['url']}")
-        lines.append(f"  name: {entry['name']}")
-        lines.append(f"  kind: {entry.get('kind', 'url')}")
+        lines.append(f"{indent}- url: {entry['url']}\n")
+        lines.append(f"{indent}  name: {entry['name']}\n")
+        lines.append(f"{indent}  kind: {entry.get('kind', 'url')}\n")
         if entry.get("discovered"):
-            lines.append(f"  discovered: {entry['discovered']}")
-    return "\n".join(lines) + "\n" if lines else ""
+            lines.append(f"{indent}  discovered: {entry['discovered']}\n")
+    return lines
+
+
+def _sources_block_end(lines: list[str], key_index: int) -> tuple[str, int]:
+    """返回 (列表项缩进, 最后一个列表项的行号)。空块返回 (None, key_index) 语义的兜底。"""
+    item_indent: str | None = None
+    last_item = key_index
+    for index in range(key_index + 1, len(lines)):
+        stripped = lines[index].strip()
+        if not stripped:
+            continue
+        indent = lines[index][: len(lines[index]) - len(lines[index].lstrip(" \t"))]
+        if item_indent is None:
+            if not stripped.startswith("-"):
+                break
+            item_indent = indent
+            last_item = index
+            continue
+        if stripped.startswith("-") and indent == item_indent:
+            last_item = index
+        elif len(indent) > len(item_indent):
+            last_item = index  # 条目的续行
+        else:
+            break
+    return item_indent if item_indent is not None else "", last_item
 
 
 def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]) -> str:
-    """按现有格式追加条目；已有文本逐字节保留，避免整文件重排产生大 diff。"""
-    block = render_source_entries(entries)
-    if not block:
+    """把新条目插到 sources 列表末尾，沿用现有缩进；已有文本逐字节保留。
+
+    兼容零缩进（本仓库现有写法）、两空格缩进和 `sources: []` 空列表三种形态。
+    """
+    if not entries:
         return config_text
-    base = config_text if config_text.endswith("\n") or not config_text else config_text + "\n"
-    return base + block
+    lines = config_text.splitlines(keepends=True)
+    key_index = next((i for i, line in enumerate(lines) if _SOURCES_KEY_RE.match(line.rstrip("\n"))), None)
+    if key_index is None:
+        raise DiscoveryError("配置里没有 sources 键，无法追加")
+    key_match = _SOURCES_KEY_RE.match(lines[key_index].rstrip("\n"))
+    if key_match is None:
+        raise DiscoveryError("sources 行无法解析，无法追加")
+    key_indent = key_match.group("indent")
+    rest = key_match.group("rest").strip()
+
+    if rest == "[]":
+        indent = key_indent + "  "
+        replacement = [f"{key_indent}sources:\n", *_render_source_items(entries, indent)]
+        return "".join([*lines[:key_index], *replacement, *lines[key_index + 1:]])
+    if rest:
+        raise DiscoveryError("sources 不是块列表，无法安全追加")
+
+    item_indent, last_item = _sources_block_end(lines, key_index)
+    if not item_indent and last_item == key_index:
+        item_indent = key_indent + "  "  # sources: 后面还没有任何条目
+    if not lines[last_item].endswith("\n"):
+        lines[last_item] += "\n"
+    new_items = _render_source_items(entries, item_indent)
+    return "".join([*lines[: last_item + 1], *new_items, *lines[last_item + 1:]])
+
+
+def sources_list_is_valid(config_text: str) -> bool:
+    """合法空列表（sources: []）与解析失败要分开：前者可以继续发现第一个源。"""
+    try:
+        payload = yaml.safe_load(config_text)
+    except yaml.YAMLError:
+        return False
+    return isinstance(payload, dict) and isinstance(payload.get("sources"), list)
 
 
 def load_sources_entries(config_text: str) -> list[Mapping[str, Any]]:
@@ -567,6 +631,9 @@ def dump_discovery_log(records: Sequence[Mapping[str, Any]]) -> str:
 Transport = Callable[[str], tuple[int, bytes]]
 
 
+MAX_COMMIT_PAGES = 10
+
+
 @dataclass(frozen=True)
 class CommitHistory:
     shas: list[str]
@@ -658,25 +725,28 @@ class GitHubClient:
     def list_file_commits(self, full_name: str, path: str, limit: int = 300) -> CommitHistory:
         """列出改动过某个文件的提交（新→旧），用于重建历史 URL 黑名单。
 
-        多取一条才能判断是否被 ``limit`` 截断：截断的历史不能当作完整黑名单用。
+        只有确认读到最后一页才算完整；limit 非法或页数用满时一律标 truncated，
+        调用方据此放弃本轮，避免用不完整的黑名单。
         """
         if limit <= 0:
-            return CommitHistory(shas=[], truncated=False)
+            return CommitHistory(shas=[], truncated=True)
         per_page = min(limit + 1, 100)
         shas: list[str] = []
         page = 1
-        while len(shas) <= limit and page <= 10:
+        while page <= MAX_COMMIT_PAGES:
             params = urlencode({"path": path, "per_page": per_page, "page": page})
             payload = self._get_json(f"/repos/{full_name}/commits?{params}")
             if not isinstance(payload, list) or not payload:
-                break
+                return CommitHistory(shas=shas, truncated=False)
             for item in payload:
                 if isinstance(item, dict) and isinstance(item.get("sha"), str):
                     shas.append(item["sha"])
+            if len(shas) > limit:
+                return CommitHistory(shas=shas[:limit], truncated=True)
             if len(payload) < per_page:
-                break
+                return CommitHistory(shas=shas, truncated=False)
             page += 1
-        return CommitHistory(shas=shas[:limit], truncated=len(shas) > limit)
+        return CommitHistory(shas=shas[:limit], truncated=True)
 
     def file_text(self, full_name: str, path: str, ref: str) -> str | None:
         """取某个提交里的文件；该提交里文件不存在（404）返回 None 且不计错误，其余失败计入 errors。"""
