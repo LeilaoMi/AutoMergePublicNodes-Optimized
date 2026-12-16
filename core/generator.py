@@ -664,7 +664,7 @@ def write_outputs(
         {"name": "🚀 Proxy", "type": "select",
          "proxies": ["♻️ Auto"] + sorted(valid_regions.keys()) + [p["name"] for p in proxies]},
         {"name": "♻️ Auto", "type": "url-test",
-         "proxies": [p["name"] for p in proxies] or ["DIRECT"],
+         "proxies": [p["name"] for p in proxies],
          "url": "https://www.gstatic.com/generate_204", "interval": 600},
     ]
     for region_name in sorted(valid_regions.keys()):
@@ -678,6 +678,8 @@ def write_outputs(
         "mixed-port": 7890,
         "allow-lan": False,
         "mode": "rule",
+        # 声明 skip-cert-verify 只在真实 insecure 节点上写出，旧版产物没有此标记
+        "x-insecure-explicit": True,
         "proxies": proxies,
         "proxy-groups": proxy_group_defs,
         "dns": {
@@ -714,7 +716,7 @@ def write_outputs(
         if ob is not None:
             node_outbounds.append(ob)
             sb_nodes.append(n)
-    outbounds_list = [n.tag for n in sb_nodes] or ["direct"]
+    outbounds_list = [n.tag for n in sb_nodes]
 
     # sing-box 按地区分组
     sb_region_groups: dict[str, list[str]] = {}
@@ -729,7 +731,7 @@ def write_outputs(
             "type": "selector",
             "tag": "proxy",
             "outbounds": ["♻️ Auto"] + sorted(sb_valid_regions.keys()) + outbounds_list,
-            "default": outbounds_list[0] if sb_nodes else "direct",
+            "default": outbounds_list[0] if outbounds_list else "♻️ Auto",
         },
         {
             "type": "urltest",
@@ -983,13 +985,32 @@ def _read_url_metadata(output_dir: str, prefix: str) -> list[Node]:
     return nodes
 
 
-def _node_identity_key(n: Node) -> tuple[str, str, int, str]:
+def _transport_key(n: Node) -> tuple[Any, ...]:
+    """传输层规范化签名，用于区分同端点同凭据但传输不同的节点。"""
+    tp = n.raw.get("transport")
+    if not isinstance(tp, dict) or not tp.get("type"):
+        return ()
+    tp_type = str(tp.get("type"))
+    if tp_type == "ws":
+        return (tp_type, str(tp.get("path", "/") or "/"), header_host(tp.get("headers")).lower())
+    if tp_type == "httpupgrade":
+        return (tp_type, str(tp.get("path", "/") or "/"), _transport_host(tp).lower())
+    if tp_type == "grpc":
+        return (tp_type, str(tp.get("service_name", "") or ""))
+    if tp_type in ("h2", "http"):
+        hosts = tp.get("host") or []
+        host_list = hosts if isinstance(hosts, list) else [hosts]
+        return (tp_type, str(tp.get("path", "/") or "/"), tuple(sorted(str(h).lower() for h in host_list)))
+    return (tp_type,)
+
+
+def _node_identity_key(n: Node) -> tuple[str, str, int, str, tuple[Any, ...]]:
     r = n.raw
     if n.type in ("vmess", "vless", "tuic"):
         cred = str(r.get("uuid", ""))
     else:
         cred = str(r.get("password", "") or r.get("auth_str", "") or "")
-    return (n.type, n.server.strip().lower().rstrip("."), int(n.server_port), cred)
+    return (n.type, n.server.strip().lower().rstrip("."), int(n.server_port), cred, _transport_key(n))
 
 
 def _apply_url_metadata(nodes: list[Node], url_nodes: list[Node]) -> None:
@@ -998,13 +1019,16 @@ def _apply_url_metadata(nodes: list[Node], url_nodes: list[Node]) -> None:
     旧版 main 对所有 TLS 节点无条件写 skip-cert-verify: true，不能把它当成真实 insecure；
     .urls 里显式带上的 allowInsecure/insecure 才是真实值。
     """
-    by_tag: dict[str, Node] = {}
-    by_key: dict[tuple[str, str, int, str], Node] = {}
+    by_tag: dict[str, list[Node]] = {}
+    by_key: dict[tuple[str, str, int, str, tuple[Any, ...]], Node] = {}
     for u in url_nodes:
-        by_tag.setdefault(u.tag, u)
+        by_tag.setdefault(u.tag, []).append(u)
         by_key.setdefault(_node_identity_key(u), u)
     for n in nodes:
-        matched = by_tag.get(n.tag) or by_key.get(_node_identity_key(n))
+        key = _node_identity_key(n)
+        matched = next((cand for cand in by_tag.get(n.tag, []) if _node_identity_key(cand) == key), None)
+        if matched is None:
+            matched = by_key.get(key)
         tls = n.raw.get("tls")
         if isinstance(tls, dict) and tls.get("enabled"):
             tls = dict(tls)

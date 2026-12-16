@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.generator import atomic_write, regenerate_output_from_yaml
 from core.readme_updater import update_readme_stats
+from core.stats import build_trend_alerts
 
 PRESERVABLE_PREFIXES = ("verified", "global")
 
@@ -74,6 +75,7 @@ def _sync_latest_trend_run(out_dir: Path, stats: dict[str, object], result: dict
         last[f"nodes_{prefix}_output"] = count
     if isinstance(stats.get("output_guard"), dict):
         last["output_guard"] = stats["output_guard"]
+    trend["alerts"] = build_trend_alerts(trend["runs"])
     atomic_write(str(path), json.dumps(trend, ensure_ascii=False, indent=2))
 
 

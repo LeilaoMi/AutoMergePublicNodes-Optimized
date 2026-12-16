@@ -183,7 +183,7 @@ def _compare_node_fields(expected: Node, actual: Node) -> list[str]:
     diffs: list[str] = []
     for key in sorted(set(a) | set(b)):
         left, right = a.get(key), b.get(key)
-        if key == "server" and isinstance(left, str) and isinstance(right, str):
+        if key in ("server", "server_name") and isinstance(left, str) and isinstance(right, str):
             # URL 回读时主机名会统一成小写，大小写不同不算字段丢失
             if left.lower() != right.lower():
                 diffs.append(f"{key}: expected {left!r}, got {right!r}")

@@ -13,6 +13,7 @@ import {
   proxyToSingbox,
   buildSingboxExport,
   buildSingboxJson,
+  clashDocumentProxies,
 } from "../docs/exporter.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -633,4 +634,32 @@ test("index.html 使用本地 vendor js-yaml，不再依赖 esm.sh", async () =>
   assert.ok(!index.includes("esm.sh"));
   const mod = await import("../docs/vendor/js-yaml.mjs");
   assert.deepEqual(mod.default.load("a: 1\nb: [x, y]\n"), { a: 1, b: ["x", "y"] });
+});
+
+test("旧版 all.yaml 的 skip-cert-verify 不传播到导出，带显式标记的新版才保留", () => {
+  const legacyProxy = { ...VLESS_WS, name: "legacy" };
+  const legacyDoc = { proxies: [legacyProxy] };
+  const legacy = clashDocumentProxies(legacyDoc);
+  assert.equal(legacy.length, 1);
+  assert.equal("skip-cert-verify" in legacy[0], false);
+  assert.equal("skip-cert-verify" in legacyProxy, true, "不能修改输入对象");
+  const legacyOb = proxyToSingbox(legacy[0]);
+  assert.ok(!(legacyOb.tls && legacyOb.tls.insecure));
+  assert.ok(!proxyToUri(legacy[0]).includes("allowInsecure=1"));
+
+  const trusted = clashDocumentProxies({ "x-insecure-explicit": true, proxies: [legacyProxy] });
+  assert.equal(trusted[0]["skip-cert-verify"], true);
+  assert.equal(proxyToSingbox(trusted[0]).tls.insecure, true);
+  assert.ok(proxyToUri(trusted[0]).includes("allowInsecure=1"));
+
+  for (const marker of [undefined, false, "true", 1]) {
+    const doc = marker === undefined ? { proxies: [legacyProxy] } : { "x-insecure-explicit": marker, proxies: [legacyProxy] };
+    assert.equal("skip-cert-verify" in clashDocumentProxies(doc)[0], false, `marker=${marker}`);
+  }
+});
+
+test("index.html 通过 clashDocumentProxies 清洗旧版 skip-cert-verify", () => {
+  const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
+  assert.ok(index.includes("clashDocumentProxies"));
+  assert.ok(!index.includes("Array.isArray(doc.proxies) ? doc.proxies.filter"));
 });

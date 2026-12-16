@@ -121,6 +121,21 @@ function parseBool(value) {
   return false;
 }
 
+// 旧版 all.yaml 对所有 TLS 节点无条件写 skip-cert-verify: true，不能区分真实豁免。
+// 新生成器只在真实 insecure 节点写该字段，并在顶层带显式标记；缺少标记时按不安全处理，忽略该字段。
+export const INSECURE_EXPLICIT_KEY = "x-insecure-explicit";
+
+export function clashDocumentProxies(doc) {
+  const proxies = (doc && Array.isArray(doc.proxies)) ? doc.proxies : [];
+  if (doc && doc[INSECURE_EXPLICIT_KEY] === true) return proxies;
+  return proxies.map((p) => {
+    if (!p || typeof p !== "object" || !Object.prototype.hasOwnProperty.call(p, "skip-cert-verify")) return p;
+    const copy = { ...p };
+    delete copy["skip-cert-verify"];
+    return copy;
+  });
+}
+
 // Clash network=http 使用 http-opts（HTTP/1.1），URI 与 sing-box 都无法表达
 function isHttp1Transport(p) {
   return ["vmess", "vless", "trojan"].includes(p.type) && (p.network || "") === "http";

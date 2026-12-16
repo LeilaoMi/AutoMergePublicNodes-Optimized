@@ -191,7 +191,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 ## 自动运行
 
-- **时间**：cron 配置为每 6 小时一次（北京时间 01:23、07:23、13:23、19:23），但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
+- **时间**：cron 配置为每 6 小时一次（北京时间 02:23、08:23、14:23、20:23），但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
 - **手动运行**：`Actions → 更新节点 → Run workflow`，可调 `top_n`（默认 300，上限 1000）、`test_limit`（默认 3000，上限 5000）、`min_retain_ratio`（默认 0.5，0 为关闭缩水保护）。
 - **只有 main 分支的运行会提交结果**，在其他分支手动运行只做测试，不会推送。
 - 失败时自动开 Issue，下一次成功后自动关闭。

@@ -149,7 +149,7 @@
 
 <script type="module">
 import yaml from "./vendor/js-yaml.mjs";
-import { buildBase64WithStats, buildSingboxExport } from "./exporter.js";
+import { buildBase64WithStats, buildSingboxExport, clashDocumentProxies } from "./exporter.js";
 
 // ============ 状态 ============
 let allProxies = [];      // 全量 clash proxies
@@ -282,7 +282,7 @@ $("btnLoad").onclick = async () => {
     const [text, ci] = await Promise.all([fetchWithFallback(), loadCiResults()]);
     ciResults = ci;
     const doc = yaml.load(text);
-    allProxies = (doc && Array.isArray(doc.proxies)) ? doc.proxies.filter(p => p && p.name && p.server) : [];
+    allProxies = clashDocumentProxies(doc).filter(p => p && p.name && p.server);
     if (allProxies.length === 0) throw new Error("解析后无有效 proxies");
     const chinaCount = [...ciResults.values()].filter(v => v.china).length;
     $("loadStat").innerHTML = `已加载 <b>${allProxies.length}</b> 个节点 (源: ${loadedSource})，其中 CI 实测通过 <b>${ciResults.size}</b> 个、国内可达 <b>${chinaCount}</b> 个`;
