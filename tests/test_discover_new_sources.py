@@ -963,6 +963,20 @@ class RunDiscoveryTests(unittest.TestCase):
         _, dropped_unresolved = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_nothing))
         self.assertEqual(dropped_unresolved, 2)
 
+    def test_verify_public_nodes_prefers_ipv4(self):
+        from tools.discover_new_sources import _verify_public_nodes
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443?encryption=none&security=tls#a"
+        )[0]
+
+        async def _dual(host: str, port: int, timeout: float) -> list[str]:
+            return ["2001:4860:4860::8888", "93.184.216.34"]
+
+        verified, dropped = asyncio.run(_verify_public_nodes([node], limit=5, resolver=_dual))
+        self.assertEqual(dropped, 0)
+        self.assertEqual(verified[0].server, "93.184.216.34")
+
     def test_verify_public_nodes_checks_at_most_limit(self):
         from tools.discover_new_sources import _verify_public_nodes
 

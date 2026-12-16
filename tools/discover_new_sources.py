@@ -427,7 +427,11 @@ async def _verify_public_nodes(
     verified: list[Node] = []
     dropped = 0
     for node, ips in zip(checked, resolved, strict=True):
-        ip = next((candidate for candidate in ips if not is_ssrf_target(candidate)), None)
+        # 优先 IPv4：CI runner 多数没有 IPv6 出口，钉到 AAAA 会把可用节点测成不通
+        public = [candidate for candidate in ips if not is_ssrf_target(candidate)]
+        ip = next((candidate for candidate in public if ":" not in candidate), None)
+        if ip is None:
+            ip = public[0] if public else None
         if ip is None:
             dropped += 1
             continue
