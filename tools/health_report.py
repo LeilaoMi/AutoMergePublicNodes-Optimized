@@ -31,6 +31,67 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+DEFAULT_SOURCES_PATH = Path(__file__).resolve().parent.parent / "config" / "sources.yaml"
+
+
+def _load_source_states(sources_path: str | Path | None) -> tuple[bool, set[str], set[str]]:
+    """返回 (是否读到配置, 已启用 URL 集合, 已停用源名称集合)。"""
+    if not sources_path:
+        return False, set(), set()
+    path = Path(sources_path)
+    if not path.exists():
+        return False, set(), set()
+    try:
+        data = _load_yaml(path)
+    except (OSError, yaml.YAMLError):
+        return False, set(), set()
+    entries = data.get("sources", [])
+    if not isinstance(entries, list):
+        return False, set(), set()
+    enabled_urls: set[str] = set()
+    disabled_names: set[str] = set()
+    for entry in entries:
+        if isinstance(entry, str):
+            url = entry.strip()
+            if url:
+                enabled_urls.add(url)
+            continue
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url", "") or "").strip()
+        if entry.get("enabled", True):
+            if url:
+                enabled_urls.add(url)
+        else:
+            name = str(entry.get("name", "") or "").strip()
+            if name:
+                disabled_names.add(name)
+    return True, enabled_urls, disabled_names
+
+
+def _is_inactive_source(
+    row: dict[str, Any], config_loaded: bool, enabled_urls: set[str], disabled_names: set[str]
+) -> bool:
+    url = str(row.get("url", "") or "").strip()
+    if url:
+        # URL 已停用或已从 sources.yaml 删除时，都不应再作为待停用告警。
+        return config_loaded and url not in enabled_urls
+    name = str(row.get("name", "") or "").strip()
+    return bool(name) and name in disabled_names
+
+
+def _drop_inactive_rows(
+    rows: list[Any], config_loaded: bool, enabled_urls: set[str], disabled_names: set[str]
+) -> list[Any]:
+    return [
+        row for row in rows
+        if not (
+            isinstance(row, dict)
+            and _is_inactive_source(row, config_loaded, enabled_urls, disabled_names)
+        )
+    ]
+
+
 def _read_urls(path: Path) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
@@ -147,8 +208,15 @@ def _pass_rate_rows(mapping: dict[str, Any], limit: int = 10, reverse: bool = Tr
     return rows[:limit]
 
 
-def build_health_report(output_dir: str = "output", verified_prefix: str = "verified") -> dict[str, Any]:
+def build_health_report(
+    output_dir: str = "output",
+    verified_prefix: str = "verified",
+    sources_path: str | None = None,
+) -> dict[str, Any]:
     out = Path(output_dir)
+    config_loaded, enabled_urls, disabled_names = _load_source_states(
+        DEFAULT_SOURCES_PATH if sources_path is None else sources_path
+    )
     prefixes = [verified_prefix, "all"]
     prefix_reports = {prefix: _audit_prefix(out, prefix) for prefix in prefixes}
     stats_path = out / "stats.json"
@@ -160,7 +228,12 @@ def build_health_report(output_dir: str = "output", verified_prefix: str = "veri
     source_rows = source_audit_payload.get("sources", []) if isinstance(source_audit_payload, dict) else source_audit_payload
     if not isinstance(source_rows, list):
         source_rows = []
-    dead_sources = [r for r in source_rows if isinstance(r, dict) and r.get("consecutive_dead", 0) >= 2]
+    dead_sources = [
+        r for r in source_rows
+        if isinstance(r, dict)
+        and r.get("consecutive_dead", 0) >= 2
+        and not _is_inactive_source(r, config_loaded, enabled_urls, disabled_names)
+    ]
 
     all_report = prefix_reports.get("all", {})
     verified_report = prefix_reports.get(verified_prefix, {})
@@ -199,10 +272,18 @@ def build_health_report(output_dir: str = "output", verified_prefix: str = "veri
     source_disable_candidates = [
         row for row in _source_score_rows(source_scores, limit=50, reverse=False)
         if row.get("recommendation") == "disable-candidate"
+        and not _is_inactive_source(row, config_loaded, enabled_urls, disabled_names)
     ]
 
-    cleanup_disable = cleanup_suggestions.get("disable", []) if isinstance(cleanup_suggestions.get("disable", []), list) else []
-    cleanup_downweight = cleanup_suggestions.get("downweight", []) if isinstance(cleanup_suggestions.get("downweight", []), list) else []
+    raw_cleanup_disable = cleanup_suggestions.get("disable", []) if isinstance(cleanup_suggestions.get("disable", []), list) else []
+    raw_cleanup_downweight = cleanup_suggestions.get("downweight", []) if isinstance(cleanup_suggestions.get("downweight", []), list) else []
+    cleanup_disable = _drop_inactive_rows(raw_cleanup_disable, config_loaded, enabled_urls, disabled_names)
+    cleanup_downweight = _drop_inactive_rows(raw_cleanup_downweight, config_loaded, enabled_urls, disabled_names)
+    disable_count = max(0, int(cleanup_summary.get("disable", len(raw_cleanup_disable)) or 0) - (len(raw_cleanup_disable) - len(cleanup_disable)))
+    downweight_count = max(0, int(cleanup_summary.get("downweight", len(raw_cleanup_downweight)) or 0) - (len(raw_cleanup_downweight) - len(cleanup_downweight)))
+    adjusted_summary = dict(cleanup_summary)
+    adjusted_summary["disable"] = disable_count
+    adjusted_summary["downweight"] = downweight_count
 
     has_alerts = bool(low_pass_protocols or real_test_errors or source_disable_candidates or cleanup_disable)
     ok = all(r.get("ok", False) for r in prefix_reports.values()) and strategy_ok
@@ -241,9 +322,9 @@ def build_health_report(output_dir: str = "output", verified_prefix: str = "veri
         "source_cleanup": {
             "dead_2_plus_count": len(dead_sources),
             "dead_2_plus": dead_sources,
-            "suggestion_summary": cleanup_summary,
-            "disable_count": int(cleanup_summary.get("disable", len(cleanup_disable)) or 0),
-            "downweight_count": int(cleanup_summary.get("downweight", len(cleanup_downweight)) or 0),
+            "suggestion_summary": adjusted_summary,
+            "disable_count": disable_count,
+            "downweight_count": downweight_count,
             "prefer_count": int(cleanup_summary.get("prefer", 0) or 0),
             "observe_count": int(cleanup_summary.get("observe", 0) or 0),
             "disable_suggestions": cleanup_disable[:20],
@@ -265,11 +346,12 @@ def main():
     parser.add_argument("--output-dir", default="output")
     parser.add_argument("--verified-prefix", default="verified")
     parser.add_argument("--output", default="output/health_report.json")
+    parser.add_argument("--sources", default=str(DEFAULT_SOURCES_PATH))
     parser.add_argument("--strict", action="store_true",
                         help="§1.5 — 报警时也 exit 1 (默认只记录, 不失败 CI)")
     args = parser.parse_args()
 
-    report = build_health_report(args.output_dir, args.verified_prefix)
+    report = build_health_report(args.output_dir, args.verified_prefix, args.sources)
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

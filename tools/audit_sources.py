@@ -26,8 +26,17 @@ def is_dynamic(url: str) -> bool:
     return "%" in url
 
 
+def _history_key(row: dict[str, object]) -> str:
+    url = str(row.get("url", "") or "").strip()
+    if url:
+        return url
+    # 旧报告里缺 url 的行仍可读取，但 audit() 只按 url 查历史，
+    # 避免旧 name 把死链计数带到一个已经换过 URL 的新源上。
+    return str(row.get("name", "") or "").strip()
+
+
 def load_previous_audit(path: str) -> dict[str, int]:
-    """加载上次审计结果，返回 {name: consecutive_dead}。兼容旧 list 格式和新 payload 格式。"""
+    """加载上次审计结果，返回 {url: consecutive_dead}，兼容旧 list 格式和新 payload 格式。"""
     try:
         with open(path, "r", encoding="utf-8") as f:
             prev = json.load(f)
@@ -37,11 +46,18 @@ def load_previous_audit(path: str) -> dict[str, int]:
     rows = prev.get("sources", []) if isinstance(prev, dict) else prev
     if not isinstance(rows, list):
         return {}
-    return {
-        r["name"]: r.get("consecutive_dead", 0)
-        for r in rows
-        if isinstance(r, dict) and "name" in r
-    }
+    history: dict[str, int] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = _history_key(row)
+        if not key:
+            continue
+        try:
+            history[key] = int(row.get("consecutive_dead", 0) or 0)
+        except (TypeError, ValueError):
+            history[key] = 0
+    return history
 
 
 
@@ -84,7 +100,7 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     healthy, broken = 0, 0
     for r in results:
         is_dead = not r.success or len(r.nodes) == 0
-        prev_count = prev_dead.get(r.source.name, 0)
+        prev_count = prev_dead.get(r.source.url.strip(), 0)
         consecutive = (prev_count + 1) if is_dead else 0
 
         row = {
