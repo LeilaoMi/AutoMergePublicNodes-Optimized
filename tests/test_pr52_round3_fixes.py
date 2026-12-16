@@ -4,11 +4,13 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -254,11 +256,150 @@ class CR33AndA1MetadataMatchingTests(unittest.TestCase):
             self.assertNotIn("skip-cert-verify", by_server["b.example.com"])
 
 
+
+BEIJING_OFFSET_MINUTES = 8 * 60
+
+# README 里「北京时间 02:23、08:23、14:23、20:23」这种列表：标记后面紧跟至少两个 HH:MM。
+# 只认列表（两个以上），单个时间往往只是「更新时间」，不该被当成调度表来校验。
+_BEIJING_SCHEDULE_RE = re.compile(
+    r"北京时间\s*[：:]?\s*(\d{1,2}[:：]\d{2}(?:\s*[、，,/／]\s*\d{1,2}[:：]\d{2})+)"
+)
+_BEIJING_TIME_RE = re.compile(r"(\d{1,2})[:：](\d{2})")
+
+
+def _expand_cron_field(field: str, low: int, high: int) -> set[int]:
+    """把单个 cron 字段（`*`、`*/6`、`0,6,12,18`、`1-5/2`、`5`）展开成取值集合。"""
+    values: set[int] = set()
+    for chunk in field.split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            raise ValueError(f"cron 字段里有空项: {field!r}")
+        step = 1
+        if "/" in chunk:
+            chunk, step_text = chunk.split("/", 1)
+            step = int(step_text)
+            if step <= 0:
+                raise ValueError(f"cron 步长必须为正: {field!r}")
+        if chunk == "*":
+            start, end = low, high
+        elif "-" in chunk:
+            start_text, end_text = chunk.split("-", 1)
+            start, end = int(start_text), int(end_text)
+        else:
+            start = int(chunk)
+            end = high if step > 1 else start
+        if not (low <= start <= end <= high):
+            raise ValueError(f"cron 字段越界: {field!r}")
+        values.update(range(start, end + 1, step))
+    return values
+
+
+def _cron_beijing_times(expr: str) -> set[str]:
+    """一个 UTC cron 表达式换算成北京时间（UTC+8）的 `HH:MM` 集合，跨日会绕回。"""
+    fields = expr.split()
+    if len(fields) < 5:
+        raise ValueError(f"cron 需要 5 个字段: {expr!r}")
+    minutes = _expand_cron_field(fields[0], 0, 59)
+    hours = _expand_cron_field(fields[1], 0, 23)
+    times: set[str] = set()
+    for hour in hours:
+        for minute in minutes:
+            local = (hour * 60 + minute + BEIJING_OFFSET_MINUTES) % (24 * 60)
+            times.add(f"{local // 60:02d}:{local % 60:02d}")
+    return times
+
+
+def _workflow_crons(workflow_text: str) -> list[str]:
+    """从 workflow 原文里取出 `schedule:` 下的所有 `- cron:` 表达式。"""
+    return [
+        match.group(1).strip()
+        for match in re.finditer(r"^\s*-\s*cron:\s*['\"]?([^'\"#\n]+)['\"]?", workflow_text, re.MULTILINE)
+    ]
+
+
+def _beijing_schedule_lists(readme_text: str) -> list[list[str]]:
+    """README 里出现的每处北京时间调度列表，按出现顺序返回（已归一化成 `HH:MM`）。"""
+    lists: list[list[str]] = []
+    for match in _BEIJING_SCHEDULE_RE.finditer(readme_text):
+        times = [f"{int(hour):02d}:{minute}" for hour, minute in _BEIJING_TIME_RE.findall(match.group(1))]
+        lists.append(times)
+    return lists
+
+
+def _readme_schedule_problems(readme_text: str, crons: Iterable[str]) -> list[str]:
+    """README 与 cron 不一致的问题清单；README 不写调度列表时返回空列表（不拦精简）。"""
+    expected = set().union(*(_cron_beijing_times(expr) for expr in crons))
+    problems: list[str] = []
+    for times in _beijing_schedule_lists(readme_text):
+        listed = set(times)
+        if len(listed) != len(times):
+            problems.append(f"北京时间列表里有重复时间: {'、'.join(times)}")
+        if listed != expected:
+            stale = sorted(listed - expected)
+            missing = sorted(expected - listed)
+            problems.append(
+                "README 的北京时间列表与 update.yml 的 cron 对不上:"
+                f" 多出 {stale or '无'}、缺少 {missing or '无'}"
+                f"（应恰好是 {'、'.join(sorted(expected))}）"
+            )
+    return problems
+
+
 class CR34ReadmeScheduleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.crons = _workflow_crons((ROOT / ".github/workflows/update.yml").read_text(encoding="utf-8"))
+
+    def test_update_workflow_has_parseable_cron(self) -> None:
+        self.assertTrue(self.crons, "update.yml 里没找到 - cron: 调度")
+        self.assertEqual(_cron_beijing_times(self.crons[0]), {"02:23", "08:23", "14:23", "20:23"})
+
     def test_readme_beijing_schedule_matches_utc_cron(self) -> None:
+        """README 写了北京时间调度表就必须和 cron 换算一致；用户精简删掉整段也不算错。"""
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("北京时间 02:23、08:23、14:23、20:23", readme)
-        self.assertNotIn("北京时间 01:23、07:23、13:23、19:23", readme)
+        self.assertEqual(_readme_schedule_problems(readme, self.crons), [])
+
+    def test_slimmed_readme_without_schedule_list_passes(self) -> None:
+        """9ed9383 之后 README 只剩「每 6 小时一次」，没有北京时间列表，测试应直接通过。"""
+        readme = (
+            "## 自动运行\n\n"
+            "- **时间**：cron 配置为每 6 小时一次，但 GitHub Actions 的定时调度存在平台延迟，"
+            "实测中位间隔约 13 小时，通常每天更新 1 到 2 次。\n\n"
+            "| 指标 | 数值 |\n| --- | --- |\n| 更新时间 | 2026-12-17 01:51 |\n"
+        )
+        self.assertEqual(_beijing_schedule_lists(readme), [])
+        self.assertEqual(_readme_schedule_problems(readme, self.crons), [])
+
+    def test_correct_schedule_list_still_passes(self) -> None:
+        readme = "- **时间**：cron 配置为每 6 小时一次（北京时间 02:23、08:23、14:23、20:23），但…\n"
+        self.assertEqual(_readme_schedule_problems(readme, self.crons), [])
+
+    def test_wrong_schedule_list_still_fails(self) -> None:
+        """写错（比如 03:23 那组）必须报错，放宽不能变成不校验。"""
+        readme = "- **时间**：cron 配置为每 6 小时一次（北京时间 03:23、09:23、15:23、21:23），但…\n"
+        problems = _readme_schedule_problems(readme, self.crons)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("03:23", problems[0])
+
+    def test_old_utc_23_schedule_is_reported(self) -> None:
+        """cron 从 `23 23 */6` 改成 `23 */6` 后残留的旧时间也要被抓住。"""
+        readme = "- **时间**：cron 配置为每 6 小时一次（北京时间 01:23、07:23、13:23、19:23）。\n"
+        problems = _readme_schedule_problems(readme, self.crons)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("01:23", problems[0])
+
+    def test_schedule_list_follows_cron_change(self) -> None:
+        """校验是换算出来的，不是写死 02:23 那组：cron 改成 8 小时一次时列表也要跟着变。"""
+        readme = "（北京时间 02:23、08:23、14:23、20:23）\n"
+        self.assertTrue(_readme_schedule_problems(readme, ["23 2,10,18 * * *"]))
+        readme = "（北京时间 04:23、12:23、20:23）\n"
+        self.assertEqual(_readme_schedule_problems(readme, ["23 4,12,20 * * *"]), [])
+
+    def test_cron_field_expansion(self) -> None:
+        self.assertEqual(_cron_beijing_times("0 */8 * * *"), {"08:00", "16:00", "00:00"})
+        self.assertEqual(_cron_beijing_times("30 0,6,12,18 * * *"), {"08:30", "14:30", "20:30", "02:30"})
+        self.assertEqual(_cron_beijing_times("15 1-5/2 * * *"), {"09:15", "11:15", "13:15"})
+        # UTC 18:23 跨日到北京时间次日 02:23
+        self.assertIn("02:23", _cron_beijing_times("23 18 * * *"))
 
 
 class CR35TrendAlertsTests(unittest.TestCase):
