@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12-blue)](requirements.txt)
 [![节点更新](https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized/actions/workflows/update.yml/badge.svg)](https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized/actions/workflows/update.yml)
 
-定时从 100 多个公开订阅源收集节点，用 sing-box 逐个做真实代理连接测试，再用海内探针检查能否连上，最后输出可直接导入客户端的订阅。cron 设为每 6 小时一次，但 GitHub Actions 定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。
+定时从公开订阅源收集节点，用 sing-box 逐个做真实代理连接测试，再用海内探针检查能否连上，最后输出可直接导入客户端的订阅。cron 设为每 6 小时一次，但 GitHub Actions 定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。
 
 > 仅供学习研究。公开节点来源不明、随时失效，可能记录流量，请勿用于登录重要账号或传输敏感信息，并自行评估合规风险。
 
@@ -60,7 +60,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 | 指标 | 数值 |
 | --- | --- |
-| 更新时间 | 2026-12-17 01:51（北京时间） |
+| 更新时间 | 2026-12-17 01:51 |
 | 订阅源（可用/总数） | 86/87 |
 | 原始节点 → 去重后 | 79191 → 28475 |
 | 送入测试 → 探活通过 → 真测通过 | 3000 → 644 → 500 |
@@ -100,7 +100,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 ## 工作原理
 
 ```text
-107 个订阅源
+订阅源
   → 抓取与解析（ss / ssr / vmess / vless / trojan / hysteria2 / tuic / anytls / socks / http）
   → 指纹去重、GeoIP 标记
   → 质量预过滤、TCP 预筛（DNS 解析后拦截内网和云元数据地址）
@@ -191,7 +191,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 ## 自动运行
 
-- **时间**：cron 配置为每 6 小时一次（北京时间 02:23、08:23、14:23、20:23），但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
+- **时间**：cron 配置为每 6 小时一次，但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
 - **手动运行**：`Actions → 更新节点 → Run workflow`，可调 `top_n`（默认 300，上限 1000）、`test_limit`（默认 3000，上限 5000）、`min_retain_ratio`（默认 0.5，0 为关闭缩水保护）。
 - **只有 main 分支的运行会提交结果**，在其他分支手动运行只做测试，不会推送。
 - 失败时自动开 Issue，下一次成功后自动关闭。
