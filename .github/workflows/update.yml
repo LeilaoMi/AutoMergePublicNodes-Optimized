@@ -70,7 +70,7 @@ jobs:
           python-version: '3.12'
           cache: pip
 
-      - run: pip install --only-binary=":all:" -r requirements.txt
+      - run: pip install --require-hashes --only-binary=":all:" -r requirements.txt
 
       - name: Get sing-box version
         id: sb-version

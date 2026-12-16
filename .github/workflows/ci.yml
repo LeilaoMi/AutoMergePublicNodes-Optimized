@@ -35,7 +35,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --only-binary=":all:" -r requirements.txt
+          pip install --require-hashes --only-binary=":all:" -r requirements.txt
           pip install --only-binary=":all:" "ruff==0.17.7" "basedpyright==1.40.2"
 
       - name: Download sing-box 1.14.9

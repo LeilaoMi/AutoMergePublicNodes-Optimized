@@ -604,11 +604,16 @@ class SonarZizmorConfigTests(unittest.TestCase):
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", update)
         self.assertNotIn("# v4", ci)
         self.assertGreaterEqual(ci.count('--only-binary=":all:"'), 2)
+        self.assertIn("--require-hashes", ci)
+        self.assertIn("--require-hashes", update)
         self.assertIn("regenerate_preserved_outputs.py", update)
-        for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn("--hash=sha256:", req)
+        for line in req.splitlines():
             line = line.strip()
-            if line and not line.startswith("#"):
+            if line and not line.startswith("#") and not line.startswith("--hash="):
                 self.assertIn("==", line)
+        self.assertIn('--only-binary=":all:"', req.splitlines()[1])
         exporter = (ROOT / "docs/exporter.js").read_text(encoding="utf-8")
         self.assertIn("/={1,2}$/", exporter)
         self.assertNotIn("/=+$/", exporter)
