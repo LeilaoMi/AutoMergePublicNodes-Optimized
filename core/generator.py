@@ -18,7 +18,13 @@ from urllib.parse import quote
 
 import yaml
 
-from core.parser import Node, header_host, parse_content
+from core.parser import (
+    CLASH_INSECURE_EXPLICIT_KEY,
+    Node,
+    header_host,
+    parse_clash_document,
+    parse_content,
+)
 
 
 class _ClashDumper(yaml.SafeDumper):
@@ -679,7 +685,7 @@ def write_outputs(
         "allow-lan": False,
         "mode": "rule",
         # 声明 skip-cert-verify 只在真实 insecure 节点上写出，旧版产物没有此标记
-        "x-insecure-explicit": True,
+        CLASH_INSECURE_EXPLICIT_KEY: True,
         "proxies": proxies,
         "proxy-groups": proxy_group_defs,
         "dns": {
@@ -999,8 +1005,11 @@ def _transport_key(n: Node) -> tuple[Any, ...]:
         return (tp_type, str(tp.get("service_name", "") or ""))
     if tp_type in ("h2", "http"):
         hosts = tp.get("host") or []
-        host_list = hosts if isinstance(hosts, list) else [hosts]
-        return (tp_type, str(tp.get("path", "/") or "/"), tuple(sorted(str(h).lower() for h in host_list)))
+        host_list = [str(h).lower() for h in hosts] if isinstance(hosts, list) else [str(hosts).lower()]
+        if tp_type == "h2" and not any(host_list):
+            # URI 回读给缺省 h2 host 补 node.server（core/parser.py:_uri_transport / parse_vmess）
+            host_list = [n.server.strip().lower().rstrip(".")]
+        return (tp_type, str(tp.get("path", "/") or "/"), tuple(sorted(host_list)))
     return (tp_type,)
 
 
@@ -1013,11 +1022,30 @@ def _node_identity_key(n: Node) -> tuple[str, str, int, str, tuple[Any, ...]]:
     return (n.type, n.server.strip().lower().rstrip("."), int(n.server_port), cred, _transport_key(n))
 
 
-def _apply_url_metadata(nodes: list[Node], url_nodes: list[Node]) -> None:
+# 旧版链接生成器对这两个协议无条件拼 insecure=1（旧 all.urls 实测 hy2 441/441、hy 19/19），
+# 其余协议的 insecure 与真实策略一致，所以只有它们需要区分。
+LEGACY_UNCONDITIONAL_INSECURE_TYPES = frozenset({"hysteria", "hysteria2"})
+
+
+def _url_insecure(n: Node, matched: Node | None, explicit_insecure: bool) -> bool:
+    """.urls 里的 insecure 能否作为真实证书豁免。
+
+    旧产物没有 x-insecure-explicit 标记时，hysteria/hysteria2 的 insecure=1 分不清是上游要求
+    还是旧生成器写死的副作用，按需校验证书处理；其余协议与带标记的新产物照旧取 .urls。
+    """
+    matched_tls = matched.raw.get("tls") if matched is not None else None
+    if not isinstance(matched_tls, dict):
+        return False
+    if explicit_insecure or n.type not in LEGACY_UNCONDITIONAL_INSECURE_TYPES:
+        return bool(matched_tls.get("insecure", False))
+    return False
+
+
+def _apply_url_metadata(nodes: list[Node], url_nodes: list[Node], explicit_insecure: bool) -> None:
     """迁移旧 YAML 时以 .urls 为准修正 insecure，并恢复 SS 插件等 YAML 不写的字段。
 
     旧版 main 对所有 TLS 节点无条件写 skip-cert-verify: true，不能把它当成真实 insecure；
-    .urls 里显式带上的 allowInsecure/insecure 才是真实值。
+    .urls 里显式带上的 allowInsecure/insecure 才是真实值（hysteria/hysteria2 见 _url_insecure）。
     """
     by_tag: dict[str, list[Node]] = {}
     by_key: dict[tuple[str, str, int, str, tuple[Any, ...]], Node] = {}
@@ -1032,8 +1060,7 @@ def _apply_url_metadata(nodes: list[Node], url_nodes: list[Node]) -> None:
         tls = n.raw.get("tls")
         if isinstance(tls, dict) and tls.get("enabled"):
             tls = dict(tls)
-            matched_tls = matched.raw.get("tls") if matched is not None else None
-            tls["insecure"] = bool(matched_tls.get("insecure", False)) if isinstance(matched_tls, dict) else False
+            tls["insecure"] = _url_insecure(n, matched, explicit_insecure)
             n.raw["tls"] = tls
         if matched is not None and n.type == "shadowsocks" and matched.raw.get("plugin"):
             n.raw["plugin"] = matched.raw["plugin"]
@@ -1051,10 +1078,13 @@ def regenerate_output_from_yaml(
     """用当前 parser + generator 从保留的 Clash YAML 重新生成一套当前格式产物。"""
     with open(yaml_path, "r", encoding="utf-8") as f:
         text = f.read()
-    nodes = parse_content(text)
+    nodes, explicit_insecure = parse_clash_document(text)
+    if not nodes:
+        # 保留文件理应是 Clash 文档；其余格式退回通用解析，且不当作带标记的新产物
+        nodes = parse_content(text)
     if not nodes:
         raise ValueError(f"no nodes parsed from {yaml_path}")
-    _apply_url_metadata(nodes, _read_url_metadata(output_dir, prefix))
+    _apply_url_metadata(nodes, _read_url_metadata(output_dir, prefix), explicit_insecure)
     count = write_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)
     write_chunked_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch, chunk_size=100)
     write_protocol_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)

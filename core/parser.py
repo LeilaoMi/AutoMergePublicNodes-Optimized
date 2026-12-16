@@ -930,6 +930,42 @@ def parse_url(url: str, errors: list[str] | None = None) -> Node | None:
 MAX_PARSE_BYTES = 10 * 1024 * 1024
 
 
+CLASH_INSECURE_EXPLICIT_KEY = "x-insecure-explicit"
+
+
+def _nodes_from_clash_doc(data: dict[str, Any]) -> list[Node]:
+    nodes: list[Node] = []
+    proxies = data.get("proxies")
+    if not isinstance(proxies, list):
+        return nodes
+    for p in proxies:
+        if not isinstance(p, dict):
+            continue
+        try:
+            n = parse_clash_proxy(p)
+        except Exception as exc:
+            logger.debug("skipped malformed Clash proxy: %s", exc)
+            n = None
+        if n:
+            nodes.append(n)
+    return nodes
+
+
+def parse_clash_document(text: str) -> tuple[list[Node], bool]:
+    """解析 Clash YAML 文档，并报告顶层是否声明了显式证书策略。
+
+    旧版生成器对所有 TLS 节点无条件写 skip-cert-verify，无法与真实豁免区分；
+    新版产物用 x-insecure-explicit: true 声明节点上的 skip-cert-verify 是真实策略。
+    """
+    try:
+        data = yaml.safe_load(text)
+    except Exception:
+        return [], False
+    if not isinstance(data, dict):
+        return [], False
+    return _nodes_from_clash_doc(data), data.get(CLASH_INSECURE_EXPLICIT_KEY) is True
+
+
 def parse_content(text: str) -> list[Node]:
     """从订阅内容中提取所有节点（自动识别格式）"""
     text = text.strip()
@@ -949,17 +985,8 @@ def parse_content(text: str) -> list[Node]:
             data = yaml.safe_load(text)
         except Exception:
             data = None
-        if isinstance(data, dict) and isinstance(data.get("proxies"), list):
-            for p in data["proxies"]:
-                if not isinstance(p, dict):
-                    continue
-                try:
-                    n = parse_clash_proxy(p)
-                except Exception as exc:
-                    logger.debug("skipped malformed Clash proxy: %s", exc)
-                    n = None
-                if n:
-                    nodes.append(n)
+        if isinstance(data, dict):
+            nodes = _nodes_from_clash_doc(data)
             if nodes:
                 return nodes
 

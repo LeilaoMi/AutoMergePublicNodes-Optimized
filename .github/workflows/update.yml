@@ -228,17 +228,33 @@ jobs:
             DATA_FILES="$ALL_FILES $DATA_FILES"
           else
             echo "::warning::all pool output failed client validation; keeping previously published all.* from data branch"
-            if git fetch --depth 1 origin data 2>/dev/null; then
+            # 旧快照未能确认或读到时必须中止：强推残缺树会把已发布的 all.* 直接撤下，
+            # 网页镜像、订阅链接和依赖 all.yaml 的 PR 校验都会失去输入
+            if ! REMOTE_DATA=$(git ls-remote --heads origin data); then
+              echo "::error::cannot check whether origin/data exists; refusing to publish a data branch without the previous all.* files"
+              exit 1
+            fi
+            if [ -n "$REMOTE_DATA" ]; then
+              if ! git fetch --depth 1 origin data; then
+                echo "::error::origin/data exists but fetch failed; refusing to publish a data branch without the previous all.* files"
+                exit 1
+              fi
               PREV_ALL_DIR=$(mktemp -d)
               for f in $ALL_FILES; do
-                if git show "FETCH_HEAD:output/$f" > "$PREV_ALL_DIR/$f" 2>/dev/null; then
-                  mv "$PREV_ALL_DIR/$f" "output/$f"
-                  DATA_FILES="$DATA_FILES $f"
+                if ! git cat-file -e "FETCH_HEAD:output/$f" 2>/dev/null; then
+                  continue
                 fi
+                if ! git show "FETCH_HEAD:output/$f" > "$PREV_ALL_DIR/$f"; then
+                  echo "::error::origin/data has output/$f but it cannot be read; refusing to publish a data branch without it"
+                  rm -rf "$PREV_ALL_DIR"
+                  exit 1
+                fi
+                mv "$PREV_ALL_DIR/$f" "output/$f"
+                DATA_FILES="$DATA_FILES $f"
               done
               rm -rf "$PREV_ALL_DIR"
             else
-              echo "::warning::data branch unavailable; no previously published all.* to keep"
+              echo "::warning::origin has no data branch yet; no previously published all.* to keep"
             fi
           fi
           DATA_PATHS=""
