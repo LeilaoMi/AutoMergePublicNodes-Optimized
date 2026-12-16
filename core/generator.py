@@ -766,9 +766,7 @@ def write_outputs(
                 {"type": "https", "tag": "dns-proxy", "server": "1.1.1.1", "detour": "proxy"},
                 {"type": "https", "tag": "dns-direct", "server": "223.5.5.5"},
             ],
-            "rules": [
-                {"action": "route", "server": "dns-direct"},
-            ],
+            "final": "dns-proxy",
             "strategy": "prefer_ipv4",
         },
         "inbounds": [
@@ -1032,9 +1030,13 @@ def _url_insecure(n: Node, matched: Node | None, explicit_insecure: bool) -> boo
 
     旧产物没有 x-insecure-explicit 标记时，hysteria/hysteria2 的 insecure=1 分不清是上游要求
     还是旧生成器写死的副作用，按需校验证书处理；其余协议与带标记的新产物照旧取 .urls。
+    带标记的新产物找不到匹配记录时保留 YAML 自身的值；无标记旧产物仍关闭 insecure。
     """
     matched_tls = matched.raw.get("tls") if matched is not None else None
     if not isinstance(matched_tls, dict):
+        if explicit_insecure:
+            own_tls = n.raw.get("tls")
+            return bool(isinstance(own_tls, dict) and own_tls.get("insecure", False))
         return False
     if explicit_insecure or n.type not in LEGACY_UNCONDITIONAL_INSECURE_TYPES:
         return bool(matched_tls.get("insecure", False))
