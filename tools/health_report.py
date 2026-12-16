@@ -346,12 +346,11 @@ def main():
     parser.add_argument("--output-dir", default="output")
     parser.add_argument("--verified-prefix", default="verified")
     parser.add_argument("--output", default="output/health_report.json")
-    parser.add_argument("--sources", default=str(DEFAULT_SOURCES_PATH))
     parser.add_argument("--strict", action="store_true",
                         help="§1.5 — 报警时也 exit 1 (默认只记录, 不失败 CI)")
     args = parser.parse_args()
 
-    report = build_health_report(args.output_dir, args.verified_prefix, args.sources)
+    report = build_health_report(args.output_dir, args.verified_prefix)
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
