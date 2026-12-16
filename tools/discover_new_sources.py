@@ -405,7 +405,11 @@ def _pin_node_to(node: Node, ip: str) -> Node:
         if kind == "ws":
             headers = transport.get("headers")
             headers = dict(headers) if isinstance(headers, dict) else {}
-            if not str(headers.get("Host") or "").strip():
+            # Clash 的 ws-opts.headers 里 Host 可能小写，判断要不分大小写
+            has_host = any(
+                str(key).lower() == "host" and str(value).strip() for key, value in headers.items()
+            )
+            if not has_host:
                 headers["Host"] = f"{node.server}:{node.server_port}"
             transport["headers"] = headers
         elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():

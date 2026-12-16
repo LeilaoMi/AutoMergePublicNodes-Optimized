@@ -1073,6 +1073,16 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(pinned.raw["tls"]["server_name"], "node.example")
         self.assertEqual(node.raw["tls"]["server_name"], "")  # 原节点不被修改
 
+    def test_pin_respects_lowercase_ws_host_header(self):
+        from tools.discover_new_sources import _pin_node_to
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443?encryption=none&security=tls&type=ws#a"
+        )[0]
+        node.raw["transport"]["headers"] = {"host": "cdn.example.com"}
+        pinned = _pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.raw["transport"]["headers"], {"host": "cdn.example.com"})
+
     def test_pin_fills_h2_default_host_without_tls(self):
         from tools.discover_new_sources import _pin_node_to
 
