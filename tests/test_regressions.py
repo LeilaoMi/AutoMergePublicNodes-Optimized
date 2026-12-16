@@ -175,6 +175,8 @@ class RegressionTests(unittest.TestCase):
         from core.tester import build_singbox_config
         n = Node("vless", "t", "1.2.3.4", 443, {"uuid": "u"})
         cfg = build_singbox_config(n, 11080)
+        self.assertIsNotNone(cfg)
+        assert cfg is not None
         inb = cfg["inbounds"][0]
         self.assertNotIn("sniff", inb, "inbound 不应再含 sniff (sing-box 1.13+ 已移除)")
         self.assertNotIn("domain_strategy", inb, "inbound 不应再含 domain_strategy (已移除)")

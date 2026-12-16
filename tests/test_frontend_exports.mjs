@@ -585,6 +585,48 @@ test("index.html 零可导出节点阻止空导出并使用实际导出数", () 
   assert.ok(skipMsgs.length >= 3);
 });
 
+test("VMess httpupgrade 导出使用 httpupgrade 网络并保留 host/path", () => {
+  const viaFlag = {
+    name: "vmess-hu-flag",
+    type: "vmess",
+    server: "v.example.com",
+    port: 443,
+    uuid: "66666666-6666-6666-6666-666666666666",
+    alterId: 0,
+    cipher: "auto",
+    tls: true,
+    servername: "v.example.com",
+    network: "ws",
+    "ws-opts": { path: "/up", headers: { Host: "cdn.example.com" }, "v2ray-http-upgrade": true },
+  };
+  const viaNetwork = { ...viaFlag, name: "vmess-hu-net", network: "httpupgrade" };
+  for (const p of [viaFlag, viaNetwork]) {
+    const uri = proxyToUri(p);
+    assert.ok(uri && uri.startsWith("vmess://"), String(uri));
+    const obj = JSON.parse(decodeBase64Utf8(uri.slice("vmess://".length)));
+    assert.equal(obj.net, "httpupgrade", p.name);
+    assert.equal(obj.host, "cdn.example.com", p.name);
+    assert.equal(obj.path, "/up", p.name);
+  }
+});
+
+test("index.html btnSingbox/btnClash 在可导出节点为 0 时阻止下载并提示跳过", () => {
+  const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
+  assert.ok(index.includes("exported.exported === 0"));
+  assert.ok(index.includes("没有可导出的节点"));
+  const clashStart = index.indexOf('$("btnClash").onclick');
+  const clashEnd = index.indexOf('$("btnBase64").onclick');
+  assert.ok(clashStart >= 0 && clashEnd > clashStart);
+  const clashHandler = index.slice(clashStart, clashEnd);
+  assert.ok(!clashHandler.includes("if (!filtered.length) return;"));
+  assert.ok(clashHandler.includes("没有可导出的节点") || clashHandler.includes("showNoExportable"));
+  const singboxStart = index.indexOf('$("btnSingbox").onclick');
+  assert.ok(singboxStart >= 0);
+  const singboxHandler = index.slice(singboxStart);
+  assert.ok(singboxHandler.includes("exported.exported === 0"));
+  assert.ok(singboxHandler.includes("没有可导出的节点") || singboxHandler.includes("showNoExportable"));
+});
+
 test("index.html 使用本地 vendor js-yaml，不再依赖 esm.sh", async () => {
   const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
   assert.ok(index.includes("./vendor/js-yaml.mjs"));

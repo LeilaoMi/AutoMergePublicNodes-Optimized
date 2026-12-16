@@ -821,13 +821,13 @@ def write_chunked_outputs(
     prepared = _prepare_nodes(nodes)
     urls = [u for n in prepared if (u := node_to_url(n))]
 
-    if not urls:
-        return 0
-
-    # 清理旧文件
+    # 先清理旧文件：即使本轮没有可导出 URL，也不能残留上一轮分块
     import glob
     for old in glob.glob(os.path.join(chunk_dir, f"{prefix}_*.txt")):
         os.remove(old)
+
+    if not urls:
+        return 0
 
     total_chunks = 0
     for i in range(0, len(urls), chunk_size):
@@ -964,6 +964,59 @@ def generate_converter_links(sub_url: str, output_dir: str, prefix: str = "nodes
     return path
 
 
+def _read_url_metadata(output_dir: str, prefix: str) -> list[Node]:
+    """读取旧 .urls 里能解析出的节点，用于恢复 YAML 无法表达的字段与真实 insecure 状态。"""
+    path = os.path.join(output_dir, f"{prefix}.urls")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return []
+    nodes: list[Node] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parsed = parse_content(line)
+        if len(parsed) == 1:
+            nodes.append(parsed[0])
+    return nodes
+
+
+def _node_identity_key(n: Node) -> tuple[str, str, int, str]:
+    r = n.raw
+    if n.type in ("vmess", "vless", "tuic"):
+        cred = str(r.get("uuid", ""))
+    else:
+        cred = str(r.get("password", "") or r.get("auth_str", "") or "")
+    return (n.type, n.server.strip().lower().rstrip("."), int(n.server_port), cred)
+
+
+def _apply_url_metadata(nodes: list[Node], url_nodes: list[Node]) -> None:
+    """迁移旧 YAML 时以 .urls 为准修正 insecure，并恢复 SS 插件等 YAML 不写的字段。
+
+    旧版 main 对所有 TLS 节点无条件写 skip-cert-verify: true，不能把它当成真实 insecure；
+    .urls 里显式带上的 allowInsecure/insecure 才是真实值。
+    """
+    by_tag: dict[str, Node] = {}
+    by_key: dict[tuple[str, str, int, str], Node] = {}
+    for u in url_nodes:
+        by_tag.setdefault(u.tag, u)
+        by_key.setdefault(_node_identity_key(u), u)
+    for n in nodes:
+        matched = by_tag.get(n.tag) or by_key.get(_node_identity_key(n))
+        tls = n.raw.get("tls")
+        if isinstance(tls, dict) and tls.get("enabled"):
+            tls = dict(tls)
+            matched_tls = matched.raw.get("tls") if matched is not None else None
+            tls["insecure"] = bool(matched_tls.get("insecure", False)) if isinstance(matched_tls, dict) else False
+            n.raw["tls"] = tls
+        if matched is not None and n.type == "shadowsocks" and matched.raw.get("plugin"):
+            n.raw["plugin"] = matched.raw["plugin"]
+            if matched.raw.get("plugin_opts"):
+                n.raw["plugin_opts"] = matched.raw["plugin_opts"]
+
+
 def regenerate_output_from_yaml(
     yaml_path: str,
     output_dir: str,
@@ -977,6 +1030,7 @@ def regenerate_output_from_yaml(
     nodes = parse_content(text)
     if not nodes:
         raise ValueError(f"no nodes parsed from {yaml_path}")
+    _apply_url_metadata(nodes, _read_url_metadata(output_dir, prefix))
     count = write_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)
     write_chunked_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch, chunk_size=100)
     write_protocol_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)

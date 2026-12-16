@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 import aiohttp
 import yaml
 from aiohttp.abc import AbstractResolver, ResolveResult
+from yarl import URL as YarlURL
 
 from core.filtering import is_ssrf_target
 from core.parser import Node, parse_content
@@ -88,17 +89,23 @@ def validate_fetch_url(url: str) -> str | None:
     """校验待抓取/跳转 URL 的协议与主机；返回错误原因，合法返回 None。"""
     try:
         parsed = urlsplit(url)
-        host = parsed.hostname
         _ = parsed.port
-    except ValueError:
+        original_host = parsed.hostname
+        # yarl 会按 IDNA/NFKC 归一化主机名（如全角句点、全角数字），aiohttp 建连时用的也是这个结果
+        host = YarlURL(url).raw_host or ""
+    except (ValueError, TypeError):
         return "invalid-url"
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
         return f"blocked-scheme:{scheme or 'none'}"
     if not host:
         return "missing-host"
-    if is_ssrf_target(host) or host.lower() == "localhost" or host.lower().endswith(".localhost"):
-        return f"blocked-host:{host}"
+    # 非 ASCII 主机名可在归一化后变成内网 IP 或另一个域名，直接拒绝
+    if (original_host and not original_host.isascii()) or not host.isascii():
+        return f"blocked-host:{original_host or host}"
+    normalized = host.rstrip(".").lower()
+    if is_ssrf_target(normalized) or normalized == "localhost" or normalized.endswith(".localhost"):
+        return f"blocked-host:{original_host or host}"
     return None
 
 

@@ -212,9 +212,12 @@ export function proxyToUri(p) {
           sni: p.tls ? sni : "",
         };
         if (p.tls && insecure) obj.allowInsecure = true;
-        if (network === "ws") {
+        if (network === "ws" || network === "httpupgrade") {
+          const ws = getWsOpts(p);
+          const upgrade = network === "httpupgrade" || Boolean(ws["v2ray-http-upgrade"]);
+          obj.net = upgrade ? "httpupgrade" : "ws";
           obj.host = wsHost(p);
-          obj.path = getWsOpts(p).path || "/";
+          obj.path = ws.path || "/";
         } else if (network === "grpc") {
           obj.path = getGrpcOpts(p)["grpc-service-name"] || getGrpcOpts(p).grpcServiceName || "";
         } else if (network === "h2") {
@@ -222,10 +225,6 @@ export function proxyToUri(p) {
           const hosts = Array.isArray(h2.host) ? h2.host : (h2.host ? [h2.host] : []);
           obj.host = hosts.join(",");
           obj.path = h2.path || "/";
-        } else if (network === "httpupgrade") {
-          obj.net = "httpupgrade";
-          obj.host = wsHost(p);
-          obj.path = getWsOpts(p).path || "/";
         }
         return `vmess://${base64Utf8(JSON.stringify(obj))}`;
       }

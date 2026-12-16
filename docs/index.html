@@ -138,7 +138,7 @@
     <div class="stat" id="genStat" style="margin-top:8px"></div>
 
     <div class="section-title" style="margin-top:16px">⚡ 关于测速</div>
-    <div class="stat" id="testStat">浏览器无法直接连接代理协议，网页里做不了真实测速。“CI 实测”一列来自 GitHub Actions 每 6 小时用 sing-box 做的真实连接测试：“国内可达”表示还通过了国内探针的 TCP 握手检查（verified），“海外可用”表示只在海外测试通过（global）。没有标记的节点本轮未测或未通过，建议导入客户端后自行测速。按 server:port 匹配，同一地址的多个节点会显示同一结果。</div>
+    <div class="stat" id="testStat">浏览器无法直接连接代理协议，网页里做不了真实测速。“CI 实测”一列来自 GitHub Actions 定时（cron 每 6 小时，受平台延迟影响实测约每天 1 到 2 次）用 sing-box 做的真实连接测试：“国内可达”表示还通过了国内探针的 TCP 握手检查（verified），“海外可用”表示只在海外测试通过（global）。没有标记的节点本轮未测或未通过，建议导入客户端后自行测速。按 server:port 匹配，同一地址的多个节点会显示同一结果。</div>
   </div>
 
   <div class="footer">
@@ -445,11 +445,15 @@ function download(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function showNoExportable(skipped = 0) {
+  const suffix = skipped ? `（已跳过 ${skipped} 个不支持节点）` : "";
+  $("genStat").textContent = `没有可导出的节点${suffix}`;
+}
+
 function exportableBase64() {
   const st = buildBase64WithStats(filtered);
   if (st.count === 0) {
-    const skipped = st.skipped ? `（已跳过 ${st.skipped} 个不支持节点）` : "";
-    $("genStat").textContent = `没有可导出的节点${skipped}`;
+    showNoExportable(st.skipped);
     return null;
   }
   return st;
@@ -461,7 +465,7 @@ function genAndShow(clash, b64Stats) {
 }
 
 $("btnClash").onclick = () => {
-  if (!filtered.length) return;
+  if (!filtered.length) { showNoExportable(); return; }
   const clash = buildClashYaml();
   download(`subnet-${filtered.length}.yaml`, clash, "text/yaml");
   genAndShow(clash, buildBase64WithStats(filtered));
@@ -500,9 +504,10 @@ $("btnCopyLink").onclick = async () => {
 
 // sing-box JSON 导出
 $("btnSingbox").onclick = () => {
-  if (!filtered.length) return;
+  if (!filtered.length) { showNoExportable(); return; }
   const exported = buildSingboxExport(filtered);
-  download(`subnet-${filtered.length}.json`, exported.json, "application/json");
+  if (exported.exported === 0) { showNoExportable(exported.skipped); return; }
+  download(`subnet-${exported.exported}.json`, exported.json, "application/json");
   const skipped = exported.skipped ? `，跳过 ${exported.skipped} 个不支持节点` : "";
   $("genStat").innerHTML = `已生成 sing-box JSON: <b>${exported.json.length}</b> 字节(${exported.exported} 节点${skipped})`;
 };

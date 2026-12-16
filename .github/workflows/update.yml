@@ -161,8 +161,24 @@ jobs:
           set -euo pipefail
           mkdir -p "$MIHOMO_HOME"
           python tools/validate_outputs.py \
-            --output-dir output \
+            --output-dir output --prefixes verified global \
             --sing-box ./sing-box --mihomo ./mihomo --mihomo-home "$MIHOMO_HOME"
+
+      - name: Validate all pool output (non-blocking)
+        env:
+          MIHOMO_HOME: ${{ runner.temp }}/mihomo-home
+        run: |
+          set -euo pipefail
+          mkdir -p "$MIHOMO_HOME"
+          ALL_VALID_FLAG="${RUNNER_TEMP:-/tmp}/all-valid"
+          rm -f "$ALL_VALID_FLAG"
+          if python tools/validate_outputs.py \
+            --output-dir output --prefixes all \
+            --sing-box ./sing-box --mihomo ./mihomo --mihomo-home "$MIHOMO_HOME"; then
+            touch "$ALL_VALID_FLAG"
+          else
+            echo "::warning::all pool output failed client validation; publishing verified/global only"
+          fi
 
       - name: Build health report
         run: |
@@ -205,7 +221,13 @@ jobs:
           git fetch origin "$BRANCH"
 
           # 1) 大文件发布到 data 分支：孤立单提交 + 强推，历史不增长
-          DATA_FILES="all.txt all.yaml all.json all.urls all.converter.md geo_cache.json node_stability.json score_details.json china_cache.json"
+          # all 未真测，客户端校验失败时只发布 verified/global，不连带卡住健康产物
+          DATA_FILES="geo_cache.json node_stability.json score_details.json china_cache.json"
+          if [ -f "${RUNNER_TEMP:-/tmp}/all-valid" ]; then
+            DATA_FILES="all.txt all.yaml all.json all.urls all.converter.md $DATA_FILES"
+          else
+            echo "::warning::skipping all.* publication: all pool output did not pass client validation"
+          fi
           DATA_PATHS=""
           for f in $DATA_FILES; do
             [ -f "output/$f" ] && DATA_PATHS="$DATA_PATHS output/$f"
