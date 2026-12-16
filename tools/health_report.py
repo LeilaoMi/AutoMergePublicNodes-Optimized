@@ -34,22 +34,28 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 DEFAULT_SOURCES_PATH = Path(__file__).resolve().parent.parent / "config" / "sources.yaml"
 
 
-def _load_source_states(sources_path: str | Path | None) -> tuple[bool, set[str], set[str]]:
-    """返回 (是否读到配置, 已启用 URL 集合, 已停用源名称集合)。"""
+def _load_source_states(
+    sources_path: str | Path | None,
+) -> tuple[bool, set[str], set[str], set[str]]:
+    """返回 (是否读到有效配置, 已启用 URL 集合, 已停用源名称集合, 已启用源名称集合)。"""
     if not sources_path:
-        return False, set(), set()
+        return False, set(), set(), set()
     path = Path(sources_path)
     if not path.exists():
-        return False, set(), set()
+        return False, set(), set(), set()
     try:
-        data = _load_yaml(path)
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
     except (OSError, yaml.YAMLError):
-        return False, set(), set()
-    entries = data.get("sources", [])
+        return False, set(), set(), set()
+    if not isinstance(data, dict):
+        return False, set(), set(), set()
+    entries = data.get("sources")
     if not isinstance(entries, list):
-        return False, set(), set()
+        return False, set(), set(), set()
     enabled_urls: set[str] = set()
     disabled_names: set[str] = set()
+    enabled_names: set[str] = set()
     for entry in entries:
         if isinstance(entry, str):
             url = entry.strip()
@@ -59,35 +65,49 @@ def _load_source_states(sources_path: str | Path | None) -> tuple[bool, set[str]
         if not isinstance(entry, dict):
             continue
         url = str(entry.get("url", "") or "").strip()
+        name = str(entry.get("name", "") or "").strip()
         if entry.get("enabled", True):
             if url:
                 enabled_urls.add(url)
-        else:
-            name = str(entry.get("name", "") or "").strip()
             if name:
-                disabled_names.add(name)
-    return True, enabled_urls, disabled_names
+                enabled_names.add(name)
+        elif name:
+            disabled_names.add(name)
+    return True, enabled_urls, disabled_names, enabled_names
 
 
 def _is_inactive_source(
-    row: dict[str, Any], config_loaded: bool, enabled_urls: set[str], disabled_names: set[str]
+    row: dict[str, Any],
+    config_loaded: bool,
+    enabled_urls: set[str],
+    disabled_names: set[str],
+    enabled_names: set[str],
 ) -> bool:
     url = str(row.get("url", "") or "").strip()
     if url:
         # URL 已停用或已从 sources.yaml 删除时，都不应再作为待停用告警。
         return config_loaded and url not in enabled_urls
     name = str(row.get("name", "") or "").strip()
+    if config_loaded:
+        # 无 URL 的旧记录（如 stats.json 的 source_scores）只能按名称判断是否仍启用。
+        return name not in enabled_names
     return bool(name) and name in disabled_names
 
 
 def _drop_inactive_rows(
-    rows: list[Any], config_loaded: bool, enabled_urls: set[str], disabled_names: set[str]
+    rows: list[Any],
+    config_loaded: bool,
+    enabled_urls: set[str],
+    disabled_names: set[str],
+    enabled_names: set[str],
 ) -> list[Any]:
     return [
         row for row in rows
         if not (
             isinstance(row, dict)
-            and _is_inactive_source(row, config_loaded, enabled_urls, disabled_names)
+            and _is_inactive_source(
+                row, config_loaded, enabled_urls, disabled_names, enabled_names
+            )
         )
     ]
 
@@ -214,7 +234,7 @@ def build_health_report(
     sources_path: str | None = None,
 ) -> dict[str, Any]:
     out = Path(output_dir)
-    config_loaded, enabled_urls, disabled_names = _load_source_states(
+    config_loaded, enabled_urls, disabled_names, enabled_names = _load_source_states(
         DEFAULT_SOURCES_PATH if sources_path is None else sources_path
     )
     prefixes = [verified_prefix, "all"]
@@ -232,7 +252,9 @@ def build_health_report(
         r for r in source_rows
         if isinstance(r, dict)
         and r.get("consecutive_dead", 0) >= 2
-        and not _is_inactive_source(r, config_loaded, enabled_urls, disabled_names)
+        and not _is_inactive_source(
+            r, config_loaded, enabled_urls, disabled_names, enabled_names
+        )
     ]
 
     all_report = prefix_reports.get("all", {})
@@ -272,13 +294,19 @@ def build_health_report(
     source_disable_candidates = [
         row for row in _source_score_rows(source_scores, limit=50, reverse=False)
         if row.get("recommendation") == "disable-candidate"
-        and not _is_inactive_source(row, config_loaded, enabled_urls, disabled_names)
+        and not _is_inactive_source(
+            row, config_loaded, enabled_urls, disabled_names, enabled_names
+        )
     ]
 
     raw_cleanup_disable = cleanup_suggestions.get("disable", []) if isinstance(cleanup_suggestions.get("disable", []), list) else []
     raw_cleanup_downweight = cleanup_suggestions.get("downweight", []) if isinstance(cleanup_suggestions.get("downweight", []), list) else []
-    cleanup_disable = _drop_inactive_rows(raw_cleanup_disable, config_loaded, enabled_urls, disabled_names)
-    cleanup_downweight = _drop_inactive_rows(raw_cleanup_downweight, config_loaded, enabled_urls, disabled_names)
+    cleanup_disable = _drop_inactive_rows(
+        raw_cleanup_disable, config_loaded, enabled_urls, disabled_names, enabled_names
+    )
+    cleanup_downweight = _drop_inactive_rows(
+        raw_cleanup_downweight, config_loaded, enabled_urls, disabled_names, enabled_names
+    )
     disable_count = max(0, int(cleanup_summary.get("disable", len(raw_cleanup_disable)) or 0) - (len(raw_cleanup_disable) - len(cleanup_disable)))
     downweight_count = max(0, int(cleanup_summary.get("downweight", len(raw_cleanup_downweight)) or 0) - (len(raw_cleanup_downweight) - len(cleanup_downweight)))
     adjusted_summary = dict(cleanup_summary)

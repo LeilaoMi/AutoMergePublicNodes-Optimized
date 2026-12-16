@@ -796,7 +796,20 @@ class RegressionTests(unittest.TestCase):
                 },
             }
             (out / "source_cleanup_suggestions.json").write_text(json.dumps(cleanup), encoding="utf-8")
-            report = build_health_report(d, "verified")
+            sources_path = out / "sources.yaml"
+            sources_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "sources": [
+                            {"url": "https://dead.example/sub", "name": "dead", "kind": "url"},
+                            {"url": "https://bad.example/sub", "name": "bad", "kind": "url"},
+                        ]
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            report = build_health_report(d, "verified", sources_path=str(sources_path))
             self.assertEqual(report["source_cleanup"]["disable_count"], 1)
             self.assertEqual(report["source_cleanup"]["downweight_count"], 1)
             self.assertEqual(report["source_cleanup"]["prefer_count"], 2)
@@ -820,7 +833,20 @@ class RegressionTests(unittest.TestCase):
                 },
             }
             (out / "stats.json").write_text(json.dumps(stats), encoding="utf-8")
-            report = build_health_report(d, "verified")
+            sources_path = out / "sources.yaml"
+            sources_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "sources": [
+                            {"url": "https://src.example/sub", "name": "src", "kind": "url"},
+                            {"url": "https://dead.example/sub", "name": "dead", "kind": "url"},
+                        ]
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            report = build_health_report(d, "verified", sources_path=str(sources_path))
             self.assertIn("rankings", report)
             self.assertEqual(report["rankings"]["source_worst"][0]["name"], "src")
             self.assertEqual(report["rankings"]["source_score_worst"][0]["name"], "dead")

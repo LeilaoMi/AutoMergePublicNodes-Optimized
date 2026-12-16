@@ -174,5 +174,54 @@ class HealthReportDisabledSourceTests(unittest.TestCase):
         self.assertEqual(len(report["alerts"]["source_disable_candidates"]), 1)
 
 
+class HealthReportStaleStatsTests(unittest.TestCase):
+    def test_removed_source_in_stale_stats_is_not_a_disable_candidate(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "output"
+            out.mkdir()
+            out, sources_path = HealthReportDisabledSourceTests._write_outputs(out, enabled=False)
+            sources_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "sources": [
+                            {
+                                "url": "https://alive.example/sub",
+                                "name": "alive",
+                                "kind": "url",
+                            }
+                        ]
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            report = build_health_report(str(out), "verified", sources_path=str(sources_path))
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual(report["source_cleanup"]["dead_2_plus_count"], 0)
+        self.assertEqual(report["source_cleanup"]["disable_count"], 0)
+        self.assertEqual(report["alerts"]["source_cleanup_disable_suggestions"], [])
+        self.assertEqual(report["alerts"]["source_disable_candidates"], [])
+
+    def test_unusable_config_does_not_clear_warnings(self):
+        cases = {
+            "empty_file": "",
+            "non_dict": "- not-a-mapping\n",
+            "missing_sources": "foo: bar\n",
+        }
+        for label, content in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "output"
+                out.mkdir()
+                out, sources_path = HealthReportDisabledSourceTests._write_outputs(out, enabled=True)
+                sources_path.write_text(content, encoding="utf-8")
+                report = build_health_report(str(out), "verified", sources_path=str(sources_path))
+                self.assertEqual(report["status"], "warning")
+                self.assertEqual(report["source_cleanup"]["dead_2_plus_count"], 1)
+                self.assertEqual(report["source_cleanup"]["disable_count"], 1)
+                self.assertEqual(len(report["alerts"]["source_cleanup_disable_suggestions"]), 1)
+                self.assertEqual(len(report["alerts"]["source_disable_candidates"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
