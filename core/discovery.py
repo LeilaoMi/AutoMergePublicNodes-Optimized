@@ -63,7 +63,6 @@ _HINT_TOKENS = frozenset({
 MIN_CANDIDATE_FILE_BYTES = 512
 MAX_CANDIDATE_FILE_BYTES = 4 * 1024 * 1024
 
-_URL_LINE_RE = re.compile(r"^\s*-?\s*url:\s*(\S+)\s*$", re.MULTILINE)
 _HTTP_URL_RE = re.compile(r"https?://[^\s\"'<>()\[\]`]+")
 _SOURCE_NAME_BAD_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -467,15 +466,25 @@ def load_sources_entries(config_text: str) -> list[Mapping[str, Any]]:
     return entries
 
 
+def _urls_from_lines(config_text: str) -> set[str]:
+    """YAML 坏掉时的兼底：逐行读 `- url: ...`，不用正则避免回溯。"""
+    urls: set[str] = set()
+    for line in config_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("-"):
+            stripped = stripped[1:].strip()
+        if not stripped.startswith("url:"):
+            continue
+        value = stripped[len("url:"):].strip().strip("'\"")
+        if value:
+            urls.add(normalize_source_url(value))
+    return {url for url in urls if url}
+
+
 def extract_source_urls(config_text: str) -> set[str]:
     entries = load_sources_entries(config_text)
     if not entries:
-        # YAML 坏掉时退回逐行匹配，仍然能保住历史黑名单的基本能力
-        return {
-            normalized
-            for match in _URL_LINE_RE.finditer(config_text)
-            if (normalized := normalize_source_url(match.group(1)))
-        }
+        return _urls_from_lines(config_text)
     urls: set[str] = set()
     for entry in entries:
         url = entry.get("url")

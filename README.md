@@ -256,13 +256,13 @@ python tools/suggest_source_cleanup.py --output-dir output --sources config/sour
 - **验真**：至少解析出 15 个有效节点，其中至少 10 个是现有池子里没有的净新增；再抽最多 12 个节点用 sing-box 真测，至少 3 个通过且通过率不低于 10%。
 - **落库**：单次最多 3 个源，活跃源（`enabled != false`）封顶 120 个。新增条目带 `discovered: YYYY-MM-DD`，同时写 `output/source_discovery_log.json`（保留最近 30 次），写盘前必须通过 `tools/validate_config.py`。
 
-本地只评估不写盘（默认 dry run）：
+本地只评估不写盘（默认 dry run，在仓库根运行，池子默认读 `output/all.urls`）：
 
 ```bash
-python tools/discover_new_sources.py --pool-urls output/all.urls --singbox ./sing-box
+python tools/discover_new_sources.py --singbox ./sing-box
 ```
 
-确认结果后再加 `--apply` 才会写 `config/sources.yaml` 和发现日志。
+确认结果后再加 `--apply` 才会写 `config/sources.yaml` 和发现日志。路径不在命令行传入：工具只读写仓库内的 `config/sources.yaml`、`output/source_discovery_log.json` 和只作 artifact 的 `output/source_discovery_report.json`。
 
 ---
 

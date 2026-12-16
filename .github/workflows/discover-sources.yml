@@ -57,15 +57,14 @@ jobs:
 
       - name: Restore pool snapshot from data branch
         # 净新增门槛要和线上全量池比对；data 分支拿不到时退到仓库内的 verified 池，
-        # 具体用了哪个池会打印在下一步日志里。
+        # 具体用了哪个池会打印在下一步日志里。output/all.urls 已被 .gitignore 排除，不会被提交。
         run: |
           set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/pool"
-          if git fetch --depth 1 origin data 2>/dev/null && git show "FETCH_HEAD:output/all.urls" > "${RUNNER_TEMP}/pool/all.urls" 2>/dev/null; then
-            echo "restored output/all.urls from data branch ($(wc -l < "${RUNNER_TEMP}/pool/all.urls") lines)"
+          if git fetch --depth 1 origin data 2>/dev/null && git show "FETCH_HEAD:output/all.urls" > output/all.urls 2>/dev/null; then
+            echo "restored output/all.urls from data branch ($(wc -l < output/all.urls) lines)"
           else
             echo "::warning::data branch unavailable; falling back to output/global.urls from the checkout"
-            rm -f "${RUNNER_TEMP}/pool/all.urls"
+            rm -f output/all.urls
           fi
 
       - name: Validate config before discovery
@@ -81,19 +80,12 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          ARGS=(--sources config/sources.yaml
-                --log output/source_discovery_log.json
-                --report "${RUNNER_TEMP}/report/source_discovery_report.json"
-                --singbox ./sing-box
+          ARGS=(--singbox ./sing-box
                 --test-concurrency 8
                 --deadline-seconds 1100)
-          if [ -s "${RUNNER_TEMP}/pool/all.urls" ]; then
-            ARGS+=(--pool-urls "${RUNNER_TEMP}/pool/all.urls")
-          fi
           if [ "${DRY_RUN:-false}" != "true" ]; then
             ARGS+=(--apply)
           fi
-          mkdir -p "${RUNNER_TEMP}/report"
           python tools/discover_new_sources.py "${ARGS[@]}"
 
       - name: Validate config after discovery
@@ -149,6 +141,6 @@ jobs:
         with:
           name: source-discovery-report
           path: |
-            ${{ runner.temp }}/report/source_discovery_report.json
+            output/source_discovery_report.json
             output/source_discovery_log.json
           if-no-files-found: warn

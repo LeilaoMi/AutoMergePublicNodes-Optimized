@@ -11,6 +11,7 @@ import base64
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -597,14 +598,20 @@ def _bulk_sources(count: int) -> str:
 
 class RunDiscoveryTests(unittest.TestCase):
     def setUp(self):
+        # 工具只按固定相对路径读写，单测把临时目录当成仓库根
         self.work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
-        self.config = self.work / "sources.yaml"
+        (self.work / "config").mkdir()
+        (self.work / "output").mkdir()
+        self.config = self.work / "config/sources.yaml"
         self.config.write_text(CONFIG_TEXT, encoding="utf-8")
-        self.pool = self.work / "all.urls"
+        self.pool = self.work / "output/all.urls"
         self.pool.write_text(_node_text(8, offset=500), encoding="utf-8")
-        self.log = self.work / "source_discovery_log.json"
+        self.log = self.work / "output/source_discovery_log.json"
         self.repo = "LeilaoMi/AutoMergePublicNodes-Optimized"
+        self.cwd = os.getcwd()
+        os.chdir(self.work)
+        self.addCleanup(os.chdir, self.cwd)
 
     def _client(self) -> GitHubClient:
         search_items = [
@@ -648,9 +655,6 @@ class RunDiscoveryTests(unittest.TestCase):
     def _args(self, *extra: str):
         return build_parser().parse_args(
             [
-                "--sources", str(self.config),
-                "--pool-urls", str(self.pool),
-                "--log", str(self.log),
                 "--today", "2026-12-21",
                 "--sample-size", "6",
                 "--repo", self.repo,
@@ -753,10 +757,9 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertFalse(report["written"])
 
     def test_missing_pool_snapshot_aborts(self):
-        args = self._args("--apply")
-        args.pool_urls = [str(self.work / "nope.urls")]
+        self.pool.unlink()
         with self.assertRaises(DiscoveryError):
-            self._run(args, self._deps())
+            self._run(self._args("--apply"), self._deps())
 
     def test_collect_candidates_skips_blocked_and_known(self):
         client = self._client()

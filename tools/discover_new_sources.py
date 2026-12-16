@@ -71,7 +71,12 @@ SEARCH_QUERIES = (
     "free nodes subscription in:name,description fork:false archived:false",
 )
 
-DEFAULT_POOL_PATHS = ("output/all.urls", "output/global.urls")
+# 工具只在本仓库根部运行，路径不用命令行传入：CLI 参数直通文件读写会把仓库写穿，
+# 也让“从哪读问哪个池子”变成不可审计的变量。
+SOURCES_PATH = Path("config/sources.yaml")
+LOG_PATH = Path("output/source_discovery_log.json")
+REPORT_PATH = Path("output/source_discovery_report.json")
+POOL_CANDIDATES = (Path("output/all.urls"), Path("output/global.urls"))
 
 
 @dataclass(frozen=True)
@@ -143,14 +148,19 @@ def load_pool_fingerprints(paths: Sequence[Path]) -> set[str]:
     return fingerprints
 
 
-def resolve_pool_paths(explicit: Sequence[str]) -> list[Path]:
-    if explicit:
-        return [Path(item) for item in explicit]
-    return [Path(item) for item in DEFAULT_POOL_PATHS if Path(item).is_file()]
+def resolve_pool_paths() -> list[Path]:
+    """池子快照：优先线上全量池，其次仓库内的 verified 池。"""
+    return [path for path in POOL_CANDIDATES if path.is_file()]
 
 
-def prepare_context(args: argparse.Namespace, client: GitHubClient) -> DiscoveryContext:
-    config_path = Path(args.sources)
+def prepare_context(
+    client: GitHubClient,
+    *,
+    repo: str,
+    repo_config_path: str,
+    history_commits: int,
+) -> DiscoveryContext:
+    config_path = SOURCES_PATH
     try:
         config_text = config_path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -161,12 +171,12 @@ def prepare_context(args: argparse.Namespace, client: GitHubClient) -> Discovery
     current_urls = extract_source_urls(config_text)
     disabled_urls = disabled_source_urls(config_text)
     history_texts: list[str] = []
-    for sha in client.list_file_commits(args.repo, args.repo_config_path, args.history_commits):
-        text = client.file_text(args.repo, args.repo_config_path, sha)
+    for sha in client.list_file_commits(repo, repo_config_path, history_commits):
+        text = client.file_text(repo, repo_config_path, sha)
         if text:
             history_texts.append(text)
     removed_urls = historical_removed_urls(history_texts, config_text)
-    pool_paths = resolve_pool_paths(args.pool_urls)
+    pool_paths = resolve_pool_paths()
     pool_fingerprints = load_pool_fingerprints(pool_paths)
     if not pool_fingerprints:
         checked = ", ".join(str(path) for path in pool_paths) or "（未指定也未找到默认路径）"
@@ -420,7 +430,12 @@ async def run_discovery(args: argparse.Namespace, deps: DiscoveryDeps) -> dict[s
     )
     now = datetime.now(UTC)
     today = args.today or datetime.now(CST).date()
-    context = prepare_context(args, deps.client)
+    context = prepare_context(
+        deps.client,
+        repo=args.repo,
+        repo_config_path=args.repo_config_path,
+        history_commits=args.history_commits,
+    )
 
     print(
         f"[discovery] 配置：{context.active_sources} 个活跃源（上限 {policy.max_active_sources}），"
@@ -501,11 +516,11 @@ async def run_discovery(args: argparse.Namespace, deps: DiscoveryDeps) -> dict[s
         _verify_appended(new_text, entries)
         validate_candidate_config(context.config_path, new_text)
         atomic_write(context.config_path, new_text)
-        write_discovery_log(Path(args.log), record)
+        write_discovery_log(LOG_PATH, record)
         written = True
         print(
             f"[discovery] 已写入 {len(entries)} 个新源到 {context.config_path}，"
-            f"日志 {args.log}，活跃源 {context.active_sources} → {context.active_sources + len(entries)}"
+            f"日志 {LOG_PATH}，活跃源 {context.active_sources} → {context.active_sources + len(entries)}"
         )
 
     return {
@@ -542,10 +557,6 @@ def make_node_tester(sb_path: str, concurrency: int, min_latency_ms: float, test
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="每周自动发现新订阅源")
-    parser.add_argument("--sources", default="config/sources.yaml")
-    parser.add_argument("--pool-urls", action="append", default=[], help="现有池子快照（可重复），默认 output/all.urls")
-    parser.add_argument("--log", default="output/source_discovery_log.json")
-    parser.add_argument("--report", default="", help="可选的机器可读运行报告路径")
     parser.add_argument("--apply", action="store_true", help="真正写入 sources.yaml 与发现日志；默认 dry run")
     parser.add_argument("--today", type=date.fromisoformat, default=None, help="覆盖 discovered 日期（YYYY-MM-DD）")
     parser.add_argument("--repo", default="LeilaoMi/AutoMergePublicNodes-Optimized", help="读取历史黑名单的仓库")
@@ -580,10 +591,8 @@ def main() -> int:
     except DiscoveryError as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 1
-    if args.report:
-        report_path = Path(args.report)
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # 报告固定写到 output/ 下（已在 .gitignore 里排除），交给 Actions artifact 展示
+    atomic_write(REPORT_PATH, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(
         f"[discovery] 完成：新增 {len(report['accepted'])} 个源，"
         f"评估 {len(report['accepted']) + len(report['rejected'])} 个候选，"
