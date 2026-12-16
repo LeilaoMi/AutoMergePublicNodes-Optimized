@@ -1,0 +1,816 @@
+"""自动发现新订阅源的回归测试。
+
+覆盖 plan 里的全部门禁：仓库信誉、URL 白名单、试抓解析、净增量、连通率、
+容量封顶、配置追加与日志，以及 GitHub 客户端的分页/错误处理。
+所有网络调用都用假 transport 或假 deps，不联网、不需要 sing-box。
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.discovery import (
+    DISCOVERY_LOG_KEEP,
+    AcceptedSource,
+    DiscoveryError,
+    DiscoveryPolicy,
+    GitHubClient,
+    RepoInfo,
+    TreeFile,
+    append_discovery_log,
+    append_source_entries,
+    assess_nodes,
+    build_raw_url,
+    build_source_entry,
+    build_source_name,
+    capacity_remaining,
+    connectivity_rejection,
+    count_active_sources,
+    disabled_source_urls,
+    dump_discovery_log,
+    extract_source_urls,
+    extract_whitelisted_urls,
+    historical_removed_urls,
+    load_discovery_log,
+    normalize_source_url,
+    parse_api_time,
+    repo_rejection_reason,
+    select_candidate_paths,
+    select_sample,
+    unique_source_name,
+    url_rejection_reason,
+)
+from core.parser import parse_content
+from tools.discover_new_sources import (
+    DiscoveryDeps,
+    build_parser,
+    collect_candidates,
+    evaluate_candidate,
+    load_pool_fingerprints,
+    run_discovery,
+    validate_candidate_config,
+)
+from tools.validate_config import validate_sources
+
+NOW = datetime(2026, 12, 17, tzinfo=UTC)
+POLICY = DiscoveryPolicy()
+
+
+def _repo(**overrides: Any) -> RepoInfo:
+    defaults: dict[str, Any] = {
+        "full_name": "owner/repo",
+        "stars": 10,
+        "fork": False,
+        "archived": False,
+        "created_at": NOW - timedelta(days=400),
+        "pushed_at": NOW - timedelta(days=1),
+        "default_branch": "main",
+    }
+    defaults.update(overrides)
+    return RepoInfo(**defaults)
+
+
+def _api_time(value: datetime) -> str:
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _node_text(count: int, offset: int = 0) -> str:
+    lines = []
+    for index in range(offset, offset + count):
+        lines.append(
+            f"vless://00000000-0000-0000-0000-{index:012d}@198.51.100.{(index % 250) + 1}:443"
+            f"?encryption=none&security=tls&sni=example.com#node-{index}"
+        )
+    return "\n".join(lines)
+
+
+def _base64_file(text: str) -> dict[str, Any]:
+    return {
+        "encoding": "base64",
+        "content": base64.b64encode(text.encode("utf-8")).decode("ascii"),
+    }
+
+
+class RepoGateTests(unittest.TestCase):
+    def test_fork_rejected(self):
+        self.assertEqual(repo_rejection_reason(_repo(fork=True), NOW, POLICY), "repo-fork")
+
+    def test_archived_rejected(self):
+        self.assertEqual(repo_rejection_reason(_repo(archived=True), NOW, POLICY), "repo-archived")
+
+    def test_missing_timestamps_rejected(self):
+        self.assertEqual(repo_rejection_reason(_repo(pushed_at=None), NOW, POLICY), "repo-missing-timestamps")
+
+    def test_stale_rejected(self):
+        repo = _repo(pushed_at=NOW - timedelta(days=31))
+        self.assertEqual(repo_rejection_reason(repo, NOW, POLICY), "repo-stale")
+
+    def test_recent_push_boundary_accepted(self):
+        repo = _repo(pushed_at=NOW - timedelta(days=30))
+        self.assertIsNone(repo_rejection_reason(repo, NOW, POLICY))
+
+    def test_starred_young_repo_accepted(self):
+        repo = _repo(stars=3, created_at=NOW - timedelta(days=2))
+        self.assertIsNone(repo_rejection_reason(repo, NOW, POLICY))
+
+    def test_young_unstarred_repo_rejected(self):
+        repo = _repo(stars=2, created_at=NOW - timedelta(days=29))
+        self.assertEqual(repo_rejection_reason(repo, NOW, POLICY), "repo-young-unstarred:2star/29d")
+
+    def test_old_unstarred_repo_accepted(self):
+        repo = _repo(stars=0, created_at=NOW - timedelta(days=30))
+        self.assertIsNone(repo_rejection_reason(repo, NOW, POLICY))
+
+    def test_repo_from_api_parses_fields(self):
+        repo = RepoInfo.from_api(
+            {
+                "full_name": "foo/bar",
+                "stargazers_count": "7",
+                "fork": False,
+                "archived": True,
+                "created_at": _api_time(NOW - timedelta(days=90)),
+                "pushed_at": _api_time(NOW),
+                "default_branch": "master",
+            }
+        )
+        assert repo is not None
+        self.assertEqual(repo.stars, 7)
+        self.assertTrue(repo.archived)
+        self.assertEqual(repo.default_branch, "master")
+        self.assertEqual(repo.created_at, datetime(2026, 9, 18, tzinfo=UTC))
+
+    def test_repo_from_api_rejects_missing_name(self):
+        self.assertIsNone(RepoInfo.from_api({"full_name": ""}))
+
+    def test_naive_timestamp_treated_as_utc(self):
+        self.assertEqual(parse_api_time("2026-12-01T00:00:00"), datetime(2026, 12, 1, tzinfo=UTC))
+        self.assertIsNone(parse_api_time("not-a-date"))
+        self.assertIsNone(parse_api_time(123))
+
+
+class UrlGateTests(unittest.TestCase):
+    def test_accepts_raw_gist_and_jsdelivr(self):
+        urls = [
+            "https://raw.githubusercontent.com/owner/repo/main/sub.txt",
+            "https://gist.githubusercontent.com/owner/abc123/raw/sub.txt",
+            "https://cdn.jsdelivr.net/gh/owner/repo@main/sub.txt",
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertIsNone(url_rejection_reason(url))
+
+    def test_rejects_http(self):
+        self.assertEqual(
+            url_rejection_reason("http://raw.githubusercontent.com/owner/repo/main/sub.txt"),
+            "url-not-https:http",
+        )
+
+    def test_rejects_credentials(self):
+        self.assertEqual(
+            url_rejection_reason("https://user:pass@raw.githubusercontent.com/owner/repo/main/sub.txt"),
+            "url-credentials",
+        )
+
+    def test_rejects_ip_host(self):
+        self.assertEqual(url_rejection_reason("https://198.51.100.7/owner/repo/main/sub.txt"), "url-ip-host")
+
+    def test_rejects_short_link(self):
+        self.assertEqual(url_rejection_reason("https://bit.ly/abc/sub.txt"), "url-short-link")
+
+    def test_rejects_unknown_host(self):
+        self.assertEqual(
+            url_rejection_reason("https://example.com/owner/repo/main/sub.txt"),
+            "url-host-not-allowed:example.com",
+        )
+
+    def test_rejects_lookalike_host(self):
+        self.assertEqual(
+            url_rejection_reason("https://raw.githubusercontent.com.evil.com/owner/repo/main/sub.txt"),
+            "url-host-not-allowed:raw.githubusercontent.com.evil.com",
+        )
+
+    def test_rejects_localhost(self):
+        self.assertEqual(url_rejection_reason("https://localhost/a/b/main/sub.txt"), "url-host-not-allowed:localhost")
+
+    def test_rejects_shallow_path(self):
+        self.assertEqual(
+            url_rejection_reason("https://raw.githubusercontent.com/owner/repo/sub.txt"),
+            "url-path-too-shallow",
+        )
+
+    def test_rejects_path_traversal(self):
+        self.assertEqual(
+            url_rejection_reason("https://raw.githubusercontent.com/owner/repo/main/..%2Fsecret.txt"),
+            "url-path-traversal",
+        )
+
+    def test_rejects_non_ascii_path(self):
+        self.assertEqual(
+            url_rejection_reason("https://raw.githubusercontent.com/owner/repo/main/%E8%8A%82%E7%82%B9.txt"),
+            "url-non-ascii-path",
+        )
+
+    def test_rejects_empty_and_too_long(self):
+        self.assertEqual(url_rejection_reason("   "), "url-empty")
+        self.assertEqual(url_rejection_reason("https://raw.githubusercontent.com/" + "a" * 3000), "url-too-long")
+
+    def test_normalize_url(self):
+        self.assertEqual(
+            normalize_source_url(" HTTPS://RAW.GitHubUserContent.com/Owner/Repo/main/sub.txt#frag "),
+            "https://raw.githubusercontent.com/Owner/Repo/main/sub.txt",
+        )
+
+    def test_extract_whitelisted_urls_filters_and_dedupes(self):
+        text = (
+            "see https://raw.githubusercontent.com/owner/repo/main/sub.txt).\n"
+            "again https://raw.githubusercontent.com/owner/repo/main/sub.txt\n"
+            "bad https://example.com/owner/repo/main/sub.txt\n"
+            "bad http://raw.githubusercontent.com/owner/repo/main/second.txt\n"
+            "also https://cdn.jsdelivr.net/gh/owner/repo@main/third.yaml\n"
+        )
+        found = extract_whitelisted_urls(text, limit=5)
+        self.assertEqual(
+            found,
+            [
+                "https://raw.githubusercontent.com/owner/repo/main/sub.txt",
+                "https://cdn.jsdelivr.net/gh/owner/repo@main/third.yaml",
+            ],
+        )
+
+    def test_extract_whitelisted_urls_respects_limit(self):
+        text = "\n".join(f"https://raw.githubusercontent.com/o/r/main/f{index}.txt" for index in range(5))
+        self.assertEqual(len(extract_whitelisted_urls(text, limit=2)), 2)
+
+
+class TreeSelectionTests(unittest.TestCase):
+    def test_prefers_aggregate_over_country_fragments(self):
+        files = [
+            TreeFile("Countrys/Albania.txt", 5000),
+            TreeFile("Countrys/Algeria.txt", 5000),
+            TreeFile("all_configs.txt", 50000),
+        ]
+        self.assertEqual(select_candidate_paths(files, max_paths=1), ["all_configs.txt"])
+
+    def test_filters_noise(self):
+        files = [
+            TreeFile("README.md", 9000),
+            TreeFile("LICENSE", 2000),
+            TreeFile(".github/workflows/update.yml", 4000),
+            TreeFile("docs/sub.txt", 5000),
+            TreeFile("node_modules/pkg/all.txt", 5000),
+            TreeFile("assets/logo.png", 5000),
+            TreeFile("tiny.txt", 10),
+            TreeFile("huge/sub.txt", 9 * 1024 * 1024),
+        ]
+        self.assertEqual(select_candidate_paths(files, max_paths=5), [])
+
+    def test_prefers_root_and_limits(self):
+        files = [
+            TreeFile("deep/nested/path/sub.txt", 5000),
+            TreeFile("clash.yaml", 5000),
+            TreeFile("sub.txt", 5000),
+        ]
+        self.assertEqual(select_candidate_paths(files, max_paths=2), ["sub.txt", "clash.yaml"])
+
+    def test_zero_max_paths(self):
+        self.assertEqual(select_candidate_paths([TreeFile("sub.txt", 5000)], max_paths=0), [])
+
+    def test_build_raw_url_quotes(self):
+        self.assertEqual(
+            build_raw_url("owner/repo", "main", "dir with space/sub.txt"),
+            "https://raw.githubusercontent.com/owner/repo/main/dir%20with%20space/sub.txt",
+        )
+
+
+class NamingTests(unittest.TestCase):
+    def test_build_source_name(self):
+        self.assertEqual(build_source_name("SoliSpirit/SolVPN", "all_configs.txt"), "SoliSpirit-all_configs")
+        # 非 ASCII 段被折叠成连字符后再去掉首尾符号
+        self.assertEqual(build_source_name("owner/repo", "dir/中文 名.txt"), "owner")
+
+    def test_build_source_name_truncates(self):
+        name = build_source_name("a" * 80 + "/repo", "sub.txt")
+        self.assertLessEqual(len(name), 60)
+
+    def test_unique_source_name_adds_suffix(self):
+        taken = {"owner-sub", "owner-sub-2"}
+        self.assertEqual(unique_source_name("owner-sub", taken), "owner-sub-3")
+
+
+class NodeGateTests(unittest.TestCase):
+    def test_too_few_nodes(self):
+        reason, assessment = assess_nodes(_node_text(14), set(), POLICY)
+        self.assertEqual(reason, "too-few-nodes:14<15")
+        self.assertEqual(assessment.parsed, 14)
+        self.assertEqual(assessment.new_nodes, 14)
+
+    def test_too_few_net_new_nodes(self):
+        pool = {node.fingerprint() for node in parse_content(_node_text(15))}
+        reason, assessment = assess_nodes(_node_text(20), pool, POLICY)
+        self.assertEqual(reason, "too-few-net-new-nodes:5<10")
+        self.assertEqual(assessment.duplicate, 15)
+
+    def test_threshold_accepted(self):
+        reason, assessment = assess_nodes(_node_text(15), set(), POLICY)
+        self.assertIsNone(reason)
+        self.assertEqual(assessment.new_nodes, 15)
+
+    def test_duplicates_inside_candidate_count_once(self):
+        text = _node_text(10) + "\n" + _node_text(10)
+        reason, assessment = assess_nodes(text, set(), POLICY)
+        self.assertIsNone(reason)
+        self.assertEqual(assessment.parsed, 20)
+        self.assertEqual(assessment.new_nodes, 10)
+        self.assertEqual(assessment.duplicate, 10)
+
+    def test_empty_content(self):
+        reason, assessment = assess_nodes("", set(), POLICY)
+        self.assertEqual(reason, "too-few-nodes:0<15")
+        self.assertEqual(assessment.parsed, 0)
+
+    def test_select_sample_spreads_protocols(self):
+        nodes = parse_content(_node_text(30))
+        sample = select_sample(nodes, 5)
+        self.assertEqual(len(sample), 5)
+        self.assertEqual(len({node.fingerprint() for node in sample}), 5)
+
+    def test_select_sample_returns_all_when_small(self):
+        nodes = parse_content(_node_text(3))
+        self.assertEqual([node.fingerprint() for node in select_sample(nodes, 10)],
+                         [node.fingerprint() for node in nodes])
+
+    def test_select_sample_deterministic(self):
+        nodes = parse_content(_node_text(40))
+        first = [node.fingerprint() for node in select_sample(nodes, 7)]
+        second = [node.fingerprint() for node in select_sample(list(reversed(nodes)), 7)]
+        self.assertEqual(first, second)
+
+    def test_select_sample_zero(self):
+        self.assertEqual(select_sample(parse_content(_node_text(5)), 0), [])
+
+    def test_connectivity_gate(self):
+        self.assertIsNone(connectivity_rejection(3, 12, POLICY))
+        self.assertIsNone(connectivity_rejection(3, 30, POLICY))  # 正好 10%
+        self.assertEqual(connectivity_rejection(2, 12, POLICY), "low-connectivity:2/12")
+        self.assertEqual(connectivity_rejection(2, 40, POLICY), "low-connectivity:2/40")
+        self.assertEqual(connectivity_rejection(0, 0, POLICY), "no-sample")
+
+
+class CapacityAndConfigTests(unittest.TestCase):
+    def test_count_active_sources(self):
+        entries = [
+            {"url": "https://a/1"},
+            {"url": "https://a/2", "enabled": False},
+            {"url": "https://a/3", "enabled": True},
+            {"url": ""},
+        ]
+        self.assertEqual(count_active_sources(entries), 2)
+
+    def test_capacity_remaining(self):
+        self.assertEqual(capacity_remaining(87, POLICY), 3)
+        self.assertEqual(capacity_remaining(118, POLICY), 2)
+        self.assertEqual(capacity_remaining(120, POLICY), 0)
+        self.assertEqual(capacity_remaining(130, POLICY), 0)
+
+    def test_build_source_entry(self):
+        source = AcceptedSource("https://x/y", "name", 30, 20, 12, 5)
+        self.assertEqual(
+            build_source_entry(source, date(2026, 12, 21)),
+            {"url": "https://x/y", "name": "name", "kind": "url", "discovered": "2026-12-21"},
+        )
+
+    def test_append_preserves_original_text(self):
+        original = "sources:\n- url: https://a/1\n  name: a\n  kind: url\n"
+        entry = {"url": "https://b/2", "name": "b", "kind": "url", "discovered": "2026-12-21"}
+        appended = append_source_entries(original, [entry])
+        self.assertTrue(appended.startswith(original))
+        self.assertIn("- url: https://b/2\n  name: b\n  kind: url\n  discovered: 2026-12-21\n", appended)
+
+    def test_append_without_trailing_newline(self):
+        original = "sources:\n- url: https://a/1"
+        appended = append_source_entries(original, [{"url": "https://b/2", "name": "b", "kind": "url"}])
+        self.assertTrue(appended.startswith(original + "\n"))
+
+    def test_append_empty_entries_is_noop(self):
+        original = "sources: []\n"
+        self.assertEqual(append_source_entries(original, []), original)
+
+    def test_appended_config_passes_validate(self):
+        original = "sources:\n- url: https://raw.githubusercontent.com/a/b/main/sub.txt\n  name: a\n  kind: url\n"
+        source = AcceptedSource("https://raw.githubusercontent.com/c/d/main/sub.txt", "c-sub", 20, 20, 12, 4)
+        appended = append_source_entries(original, [build_source_entry(source, date(2026, 12, 21))])
+        tmp = Path(tempfile.mkdtemp()) / "sources.yaml"
+        self.addCleanup(shutil.rmtree, tmp.parent, ignore_errors=True)
+        tmp.write_text(appended, encoding="utf-8")
+        self.assertEqual(validate_sources(str(tmp)), [])
+
+    def test_validate_candidate_config_rejects_duplicates(self):
+        original = "sources:\n- url: https://a/1\n  name: same\n  kind: url\n"
+        bad = original + "- url: https://a/1\n  name: same\n  kind: url\n  discovered: 2026-12-21\n"
+        tmp = Path(tempfile.mkdtemp()) / "sources.yaml"
+        self.addCleanup(shutil.rmtree, tmp.parent, ignore_errors=True)
+        tmp.write_text(original, encoding="utf-8")
+        with self.assertRaises(DiscoveryError):
+            validate_candidate_config(tmp, bad)
+
+    def test_extract_source_urls_handles_string_entries(self):
+        text = "sources:\n- https://a/1\n- url: https://a/2\n  name: two\n"
+        self.assertEqual(extract_source_urls(text), {"https://a/1", "https://a/2"})
+
+    def test_extract_source_urls_falls_back_on_broken_yaml(self):
+        text = "sources: [\n- url: https://a/1\n"
+        self.assertEqual(extract_source_urls(text), {"https://a/1"})
+
+    def test_disabled_source_urls(self):
+        text = (
+            "sources:\n"
+            "- url: https://a/1\n  name: one\n  kind: url\n"
+            "- url: https://a/2\n  name: two\n  kind: url\n  enabled: false\n"
+        )
+        self.assertEqual(disabled_source_urls(text), {"https://a/2"})
+
+    def test_historical_removed_urls(self):
+        old = "sources:\n- url: https://a/1\n- url: https://a/2\n"
+        current = "sources:\n- url: https://a/2\n"
+        self.assertEqual(historical_removed_urls([old], current), {"https://a/1"})
+
+    def test_historical_removed_urls_without_history(self):
+        current = "sources:\n- url: https://a/2\n"
+        self.assertEqual(historical_removed_urls([], current), set())
+
+
+class DiscoveryLogTests(unittest.TestCase):
+    def test_append_keeps_last_records(self):
+        records = [{"run": index} for index in range(DISCOVERY_LOG_KEEP)]
+        merged = append_discovery_log(records, {"run": "new"})
+        self.assertEqual(len(merged), DISCOVERY_LOG_KEEP)
+        self.assertEqual(merged[-1], {"run": "new"})
+        self.assertNotIn({"run": 0}, merged)
+
+    def test_append_keeps_older_records(self):
+        merged = append_discovery_log([{"run": 1}], {"run": 2}, keep=2)
+        self.assertEqual(merged, [{"run": 1}, {"run": 2}])
+
+    def test_load_tolerates_missing_and_broken_files(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.assertEqual(load_discovery_log(tmp / "missing.json"), [])
+        broken = tmp / "broken.json"
+        broken.write_text("{not json", encoding="utf-8")
+        self.assertEqual(load_discovery_log(broken), [])
+
+    def test_load_accepts_legacy_list(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        legacy = tmp / "log.json"
+        legacy.write_text(json.dumps([{"run": 1}, "junk"]), encoding="utf-8")
+        self.assertEqual(load_discovery_log(legacy), [{"run": 1}])
+
+    def test_dump_round_trip(self):
+        payload = json.loads(dump_discovery_log([{"run": 1}]))
+        self.assertEqual(payload, {"runs": [{"run": 1}]})
+
+
+def _transport(routes: list[tuple[str, Any]]) -> Any:
+    """按前缀匹配的假 transport；payload 可以是值或 url -> 值的函数。"""
+
+    def _handler(url: str) -> tuple[int, bytes]:
+        for prefix, payload in routes:
+            if prefix in url:
+                body = payload(url) if callable(payload) else payload
+                if body is None:
+                    return 404, b'{"message":"Not Found"}'
+                return 200, json.dumps(body).encode("utf-8")
+        return 404, b'{"message":"Not Found"}'
+
+    return _handler
+
+
+class GitHubClientTests(unittest.TestCase):
+    def test_search_parses_repositories(self):
+        items = [
+            {
+                "full_name": "owner/repo",
+                "stargazers_count": 5,
+                "fork": False,
+                "archived": False,
+                "created_at": _api_time(NOW - timedelta(days=100)),
+                "pushed_at": _api_time(NOW),
+                "default_branch": "main",
+            },
+            "junk",
+        ]
+        client = GitHubClient(transport=_transport([("/search/repositories", {"items": items})]))
+        repos = client.search_repositories("q", per_page=5)
+        self.assertEqual([repo.full_name for repo in repos], ["owner/repo"])
+
+    def test_search_rate_limited_records_error(self):
+        client = GitHubClient(transport=lambda url: (403, b'{"message":"rate limit"}'))
+        self.assertEqual(client.search_repositories("q"), [])
+        self.assertTrue(client.errors[0].startswith("http-403"))
+
+    def test_search_bad_json_records_error(self):
+        client = GitHubClient(transport=lambda url: (200, b"not-json"))
+        self.assertEqual(client.search_repositories("q"), [])
+        self.assertTrue(client.errors[0].startswith("bad-json"))
+
+    def test_list_tree_filters_blobs(self):
+        tree = {
+            "tree": [
+                {"path": "sub.txt", "type": "blob", "size": 5000},
+                {"path": "dir", "type": "tree"},
+                {"path": "no-size.txt", "type": "blob"},
+            ]
+        }
+        client = GitHubClient(transport=_transport([("/git/trees/", tree)]))
+        files = client.list_tree("owner/repo", "main")
+        self.assertEqual(files, [TreeFile("sub.txt", 5000), TreeFile("no-size.txt", 0)])
+
+    def test_list_file_commits_respects_limit(self):
+        commits = [{"sha": f"sha{index}"} for index in range(3)]
+        client = GitHubClient(transport=_transport([("/commits?", commits)]))
+        self.assertEqual(client.list_file_commits("owner/repo", "config/sources.yaml", limit=2), ["sha0", "sha1"])
+
+    def test_list_file_commits_stops_on_error(self):
+        client = GitHubClient(transport=lambda url: (500, b""))
+        self.assertEqual(client.list_file_commits("owner/repo", "config/sources.yaml", limit=5), [])
+
+    def test_file_text_decodes_base64(self):
+        payload = _base64_file("sources: []\n")
+        client = GitHubClient(transport=_transport([("/contents/", payload)]))
+        self.assertEqual(client.file_text("owner/repo", "config/sources.yaml", "sha"), "sources: []\n")
+
+    def test_file_text_rejects_non_base64(self):
+        client = GitHubClient(transport=_transport([("/contents/", {"encoding": "none"})]))
+        self.assertIsNone(client.file_text("owner/repo", "config/sources.yaml", "sha"))
+
+
+CONFIG_TEXT = """sources:
+- url: https://raw.githubusercontent.com/existing/one/main/sub.txt
+  name: existing-one
+  kind: url
+- url: https://raw.githubusercontent.com/existing/two/main/clash.yaml
+  name: existing-two
+  kind: url
+"""
+
+HISTORY_CONFIG_TEXT = """sources:
+- url: https://raw.githubusercontent.com/existing/one/main/sub.txt
+  name: existing-one
+  kind: url
+- url: https://raw.githubusercontent.com/owner3/repo3/main/sub.txt
+  name: owner3-sub
+  kind: url
+"""
+
+
+def _repo_payload(full_name: str, stars: int = 10) -> dict[str, Any]:
+    return {
+        "full_name": full_name,
+        "stargazers_count": stars,
+        "fork": False,
+        "archived": False,
+        "created_at": _api_time(NOW - timedelta(days=300)),
+        "pushed_at": _api_time(NOW - timedelta(days=1)),
+        "default_branch": "main",
+    }
+
+
+def _bulk_sources(count: int) -> str:
+    return "".join(
+        f"- url: https://raw.githubusercontent.com/bulk/{index}/main/sub.txt\n  name: bulk-{index}\n  kind: url\n"
+        for index in range(count)
+    )
+
+
+class RunDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
+        self.config = self.work / "sources.yaml"
+        self.config.write_text(CONFIG_TEXT, encoding="utf-8")
+        self.pool = self.work / "all.urls"
+        self.pool.write_text(_node_text(8, offset=500), encoding="utf-8")
+        self.log = self.work / "source_discovery_log.json"
+        self.repo = "LeilaoMi/AutoMergePublicNodes-Optimized"
+
+    def _client(self) -> GitHubClient:
+        search_items = [
+            _repo_payload("owner1/repo1"),
+            _repo_payload("owner2/repo2"),
+            _repo_payload("owner3/repo3"),  # 历史移除过，应被黑名单挡住
+            _repo_payload("owner4/repo4"),  # 内容是池子里已有的节点
+        ]
+
+        def _search(url: str) -> dict[str, Any]:
+            # 只让第一组关键词命中，避免同一个仓库被三组关键词重复计入
+            return {"items": search_items} if "v2ray" in url else {"items": []}
+
+        routes: list[tuple[str, Any]] = [
+            (f"/repos/{self.repo}/commits?", [{"sha": "hist1"}]),
+            (f"/repos/{self.repo}/contents/config/sources.yaml", _base64_file(HISTORY_CONFIG_TEXT)),
+            ("/search/repositories", _search),
+            (
+                "/repos/owner1/repo1/git/trees/main",
+                {"tree": [{"path": "sub.txt", "type": "blob", "size": 9000}]},
+            ),
+            (
+                "/repos/owner2/repo2/git/trees/main",
+                {"tree": [{"path": "README.md", "type": "blob", "size": 9000}]},
+            ),
+            (
+                "/repos/owner2/repo2/contents/README.md",
+                _base64_file("subscription: https://raw.githubusercontent.com/owner2/repo2/main/all.txt\n"),
+            ),
+            (
+                "/repos/owner3/repo3/git/trees/main",
+                {"tree": [{"path": "sub.txt", "type": "blob", "size": 9000}]},
+            ),
+            (
+                "/repos/owner4/repo4/git/trees/main",
+                {"tree": [{"path": "sub.txt", "type": "blob", "size": 9000}]},
+            ),
+        ]
+        return GitHubClient(transport=_transport(routes))
+
+    def _args(self, *extra: str):
+        return build_parser().parse_args(
+            [
+                "--sources", str(self.config),
+                "--pool-urls", str(self.pool),
+                "--log", str(self.log),
+                "--today", "2026-12-21",
+                "--sample-size", "6",
+                "--repo", self.repo,
+                *extra,
+            ]
+        )
+
+    def _deps(self, *, passed: int = 4, fetch_ok: bool = True) -> DiscoveryDeps:
+        contents = {
+            "https://raw.githubusercontent.com/owner1/repo1/main/sub.txt": _node_text(20, offset=1000),
+            "https://raw.githubusercontent.com/owner2/repo2/main/all.txt": _node_text(20, offset=2000),
+            "https://raw.githubusercontent.com/owner4/repo4/main/sub.txt": _node_text(8, offset=500)
+            + "\n"
+            + _node_text(9, offset=3000),
+        }
+
+        async def _fetch(url: str, timeout: int) -> tuple[bool, str, int]:
+            if not fetch_ok:
+                return False, "timeout", 0
+            text = contents.get(url)
+            if text is None:
+                return False, "HTTP 404", 0
+            return True, text, len(text)
+
+        async def _test(nodes):
+            return [index < passed for index, _ in enumerate(nodes)]
+
+        return DiscoveryDeps(client=self._client(), fetch_text=_fetch, test_nodes=_test)
+
+    def _run(self, args, deps: DiscoveryDeps) -> dict[str, Any]:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return asyncio.run(run_discovery(args, deps))
+
+    def test_apply_writes_two_sources_and_log(self):
+        report = self._run(self._args("--apply"), self._deps())
+        self.assertTrue(report["written"])
+        self.assertEqual([source["name"] for source in report["accepted"]], ["owner1-sub", "owner2-all"])
+
+        text = self.config.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(CONFIG_TEXT))
+        self.assertIn("discovered: 2026-12-21", text)
+        self.assertEqual(validate_sources(str(self.config)), [])
+
+        log = json.loads(self.log.read_text(encoding="utf-8"))
+        self.assertEqual(len(log["runs"]), 1)
+        run = log["runs"][0]
+        self.assertEqual(run["active_sources_before"], 2)
+        self.assertEqual(run["active_sources_after"], 4)
+        self.assertEqual(len(run["accepted"]), 2)
+        reasons = {item["url"]: item["reason"] for item in run["rejected"]}
+        self.assertTrue(reasons["https://raw.githubusercontent.com/owner4/repo4/main/sub.txt"].startswith(
+            "too-few-net-new-nodes"
+        ))
+        self.assertNotIn("https://raw.githubusercontent.com/owner3/repo3/main/sub.txt", reasons)
+
+    def test_dry_run_writes_nothing(self):
+        report = self._run(self._args(), self._deps())
+        self.assertFalse(report["written"])
+        self.assertEqual(len(report["accepted"]), 2)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), CONFIG_TEXT)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(report["active_sources_after"], 2)
+
+    def test_fetch_failure_rejects_candidate(self):
+        report = self._run(self._args("--apply"), self._deps(fetch_ok=False))
+        self.assertFalse(report["written"])
+        self.assertEqual(report["accepted"], [])
+        self.assertTrue(all(item["reason"].startswith("fetch-failed") for item in report["rejected"]))
+        self.assertEqual(self.config.read_text(encoding="utf-8"), CONFIG_TEXT)
+
+    def test_low_connectivity_rejects_candidate(self):
+        report = self._run(self._args("--apply"), self._deps(passed=2))
+        self.assertFalse(report["written"])
+        self.assertEqual(report["accepted"], [])
+        reasons = {item["reason"] for item in report["rejected"]}
+        self.assertIn("low-connectivity:2/6", reasons)
+
+    def test_capacity_stops_after_budget(self):
+        entries = _bulk_sources(119)
+        self.config.write_text("sources:\n" + entries, encoding="utf-8")
+        report = self._run(self._args("--apply"), self._deps())
+        self.assertEqual(len(report["accepted"]), 1)
+        self.assertEqual(report["rejected"], [])
+        self.assertEqual(report["active_sources_before"], 119)
+        self.assertEqual(report["active_sources_after"], 120)
+
+    def test_capacity_zero_skips_evaluation(self):
+        entries = _bulk_sources(120)
+        self.config.write_text("sources:\n" + entries, encoding="utf-8")
+        report = self._run(self._args("--apply"), self._deps())
+        self.assertEqual(report["accepted"], [])
+        self.assertEqual(report["rejected"], [])
+        self.assertEqual(report["written"], False)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), "sources:\n" + entries)
+
+    def test_deadline_stops_evaluation(self):
+        report = self._run(self._args("--apply", "--deadline-seconds", "-1"), self._deps())
+        self.assertEqual(report["accepted"], [])
+        self.assertEqual(report["rejected"], [])
+        self.assertFalse(report["written"])
+
+    def test_missing_pool_snapshot_aborts(self):
+        args = self._args("--apply")
+        args.pool_urls = [str(self.work / "nope.urls")]
+        with self.assertRaises(DiscoveryError):
+            self._run(args, self._deps())
+
+    def test_collect_candidates_skips_blocked_and_known(self):
+        client = self._client()
+        policy = DiscoveryPolicy()
+        candidates, stats = collect_candidates(
+            client,
+            policy,
+            NOW,
+            {normalize_source_url("https://raw.githubusercontent.com/owner3/repo3/main/sub.txt")},
+        )
+        urls = [candidate.url for candidate in candidates]
+        self.assertNotIn("https://raw.githubusercontent.com/owner3/repo3/main/sub.txt", urls)
+        self.assertIn("https://raw.githubusercontent.com/owner2/repo2/main/all.txt", urls)
+        self.assertEqual(stats["known-url"], 1)
+
+    def test_evaluate_candidate_rejects_bad_url_before_fetch(self):
+        calls: list[str] = []
+
+        async def _fetch(url: str, timeout: int) -> tuple[bool, str, int]:
+            calls.append(url)
+            return True, _node_text(20), 0
+
+        async def _test(nodes):
+            return [True] * len(nodes)
+
+        from tools.discover_new_sources import Candidate
+
+        candidate = Candidate("http://example.com/a/b/main/sub.txt", "a/b", "sub.txt", "tree")
+        evaluation = asyncio.run(
+            evaluate_candidate(
+                candidate,
+                DiscoveryDeps(client=GitHubClient(transport=lambda url: (200, b"{}")), fetch_text=_fetch, test_nodes=_test),
+                set(),
+                DiscoveryPolicy(),
+                5,
+            )
+        )
+        self.assertTrue(str(evaluation.reason).startswith("url-not-https"))
+        self.assertEqual(calls, [])
+
+    def test_load_pool_fingerprints_enforces_gate_input(self):
+        self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)
+        self.assertEqual(load_pool_fingerprints([self.work / "missing.urls"]), set())
+
+    def test_readme_candidate_named_after_target_owner(self):
+        from tools.discover_new_sources import _url_leaf, _url_owner
+
+        self.assertEqual(
+            _url_owner("https://raw.githubusercontent.com/other-owner/repo9/main/all.txt"), "other-owner"
+        )
+        self.assertEqual(_url_owner("https://cdn.jsdelivr.net/gh/someone/repo@main/sub.yaml"), "someone")
+        self.assertEqual(_url_owner("https://gist.githubusercontent.com/gistuser/abc/raw/sub.txt"), "gistuser")
+        self.assertEqual(_url_leaf("https://raw.githubusercontent.com/o/r/main/all.txt"), "all.txt")
+
+
+if __name__ == "__main__":
+    unittest.main()

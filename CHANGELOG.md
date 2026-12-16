@@ -2,6 +2,15 @@
 
 本项目所有 notable 变更记录于此。按时间倒序排列。
 
+## 2026-12-17 每周自动发现新订阅源
+
+- 新增 `discover-sources.yml`：每周日 20:00 UTC 搜一轮公开节点仓库，全部门槛通过才把新源直推默认分支，单次最多 3 个、活跃源封顶 120 个；手动运行默认 `dry_run`，只评估不写盘。
+- 新增 `core/discovery.py` 与 `tools/discover_new_sources.py`：仓库信誉（非 fork、近 30 天有推送、`stars >= 3` 或建库满 30 天）、链接白名单（只收 `raw.githubusercontent.com` / `gist.githubusercontent.com` / `cdn.jsdelivr.net` 的 https 直链）、试抓解析（至少 15 个节点）、净新增（至少 10 个池外节点）、抽样真测（至少 3 个通过且通过率 >= 10%）五道门槛，逐条记录判定原因。
+- 历史黑名单从 `config/sources.yaml` 的提交历史重建（走 GitHub Contents API，不依赖完整 clone），历史上被移除或停用过的 URL 不会被再次引入。
+- 新增来源带 `discovered: YYYY-MM-DD` 标记，发现记录写入 `output/source_discovery_log.json`（保留最近 30 次）；写盘前必须通过 `tools/validate_config.py`，失败则整轮放弃，不弄脏默认分支。
+- `core/fetcher.py` 新增 `fetch_text_validated()`：复用现有 SSRF 解析与逐跳重定向校验的单 URL 抓取入口。
+- 新增 80 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
+
 ## 2026-11-04 Clash REALITY 开启 ML-KEM
 
 - 修复：Clash 输出的 VLESS REALITY 节点在 `reality-opts` 中加入 `support-x25519mlkem768: true`。Xray 26.9.8 起 REALITY 服务端要求 X25519MLKEM768，mihomo/FlClash 默认不发送会导致认证失败（FlClash #2877）。同时把 Clash 输出中 REALITY 节点的 `client-fingerprint` 统一为 `chrome`：mihomo 当前的 utls 只有 chrome 指纹带 ML-KEM，firefox/safari/ios/qq 和约一半的 random 即使开了开关也会失败（MetaCubeX/mihomo#3193）。代价是 chrome 指纹更易被 DPI 识别，且旧版 REALITY 服务端可能不接受 ML-KEM。非 REALITY 节点的指纹不变，sing-box 与 V2Ray 链接输出不变。

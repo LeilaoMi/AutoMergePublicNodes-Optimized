@@ -174,6 +174,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 | `health_report.md` / `.json` | 健康检查（ok / warning / critical） |
 | `daily_report.md` | 给人看的每日摘要 |
 | `source_scores.md`、`source_cleanup_suggestions.{md,json}`、`source_audit.json`、`source_discovery.json` | 订阅源评分、清理建议、审计结果、新源发现 |
+| `source_discovery_log.json` | 每周自动发现的运行记录（每次新增的来源、各候选的判定原因，保留最近 30 次） |
 | `scoring_profiles.md` | 各评分模板对比 |
 | `trend_history.json` | 最近 30 轮的趋势 |
 
@@ -193,6 +194,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 - **时间**：cron 配置为每 6 小时一次（北京时间 02:23、08:23、14:23、20:23），但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
 - **手动运行**：`Actions → 更新节点 → Run workflow`，可调 `top_n`（默认 300，上限 1000）、`test_limit`（默认 3000，上限 5000）、`min_retain_ratio`（默认 0.5，0 为关闭缩水保护）。
+- **每周自动发现新源**：`Actions → Discover Sources`，定时每周日 20:00 UTC 运行。搜索 → 信誉 → 白名单 → 试抓净增量 → 抽样真测，全过才直推默认分支，单次最多 3 个、活跃源封顶 120 个。手动运行时 `dry_run` 默认开启，只评估不写盘。
 - **只有 main 分支的运行会提交结果**，在其他分支手动运行只做测试，不会推送。
 - 失败时自动开 Issue，下一次成功后自动关闭。
 - 每轮结束后刷新 jsDelivr 缓存。
@@ -243,6 +245,25 @@ python tools/suggest_source_cleanup.py --output-dir output --sources config/sour
   --apply --confirm-disable --only source-a,source-b
 ```
 
+### 每周自动发现
+
+`tools/discover_new_sources.py` 由 `discover-sources.yml` 每周跑一次，只在全部门槛通过时写入 `config/sources.yaml`：
+
+- **候选来源**：GitHub Search API 3 组关键词，单次最多评估 15 个仓库/URL；只看非 fork、未归档、近 30 天有推送的公开仓库。
+- **仓库信誉**：`stars >= 3`，或者建库满 30 天（`stars < 3` 也可以）；建库不满 30 天且不足 3 星的直接拒绝。
+- **链接白名单**：只收 `raw.githubusercontent.com`、`gist.githubusercontent.com`、`cdn.jsdelivr.net` 的 https 直链，拒绝带账号密码的链接、纯 IP 和短链，并复用 `core/fetcher.py` 的 SSRF 与逐跳重定向校验。
+- **去重**：跳过 `config/sources.yaml` 里已有的 URL，以及历史上被移除或停用过的 URL（从 `config/sources.yaml` 的提交历史重建，不依赖本地浅克隆）。
+- **验真**：至少解析出 15 个有效节点，其中至少 10 个是现有池子里没有的净新增；再抽最多 12 个节点用 sing-box 真测，至少 3 个通过且通过率不低于 10%。
+- **落库**：单次最多 3 个源，活跃源（`enabled != false`）封顶 120 个。新增条目带 `discovered: YYYY-MM-DD`，同时写 `output/source_discovery_log.json`（保留最近 30 次），写盘前必须通过 `tools/validate_config.py`。
+
+本地只评估不写盘（默认 dry run）：
+
+```bash
+python tools/discover_new_sources.py --pool-urls output/all.urls --singbox ./sing-box
+```
+
+确认结果后再加 `--apply` 才会写 `config/sources.yaml` 和发现日志。
+
 ---
 
 ## 项目结构
@@ -261,12 +282,14 @@ core/
   geo.py             IP 归属地（ip-api.com，带缓存）
   generator.py       生成各格式订阅
   stats.py           来源评分、趋势、稳定性
+  discovery.py       新源发现的判定链（信誉 / 白名单 / 净增量 / 容量）
   report.py / readme_updater.py  健康报告、更新 README 状态区
 tools/               审计、报告、源清理、源发现、本地筛选、诊断
 config/              订阅源、过滤规则、评分模板
 docs/                筛选页、源健康面板、客户端指南
 tests/               回归测试与协议样例
-.github/workflows/update.yml  自动运行
+.github/workflows/update.yml          每 6 小时更新节点
+.github/workflows/discover-sources.yml  每周自动发现新订阅源
 ```
 
 ---

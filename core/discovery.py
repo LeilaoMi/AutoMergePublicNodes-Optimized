@@ -1,0 +1,643 @@
+"""订阅源自动发现的判定逻辑与只读客户端。
+
+判定链固定按下面的顺序执行，任何一环不过都返回可读原因，调用方可原样写进日志：
+
+1. ``repo_rejection_reason``：非 fork、未归档、近 30 天有推送、星标与建库天数双条件
+2. ``url_rejection_reason``：https + 代码托管直链白名单，拒绝 userinfo / IP / 短链 / 路径穿越
+3. ``assess_nodes``：至少 ``min_parsed_nodes`` 个有效节点，且至少 ``min_new_nodes`` 个池中没有的净新增
+4. ``connectivity_rejection``：抽样实测至少 ``min_sample_passed`` 个真通且通过率达标
+5. ``capacity_remaining``：单次新增数量与活跃源总数封顶
+
+本模块不发起网络请求，除 :class:`GitHubClient` 的默认 transport 外都是纯函数，
+便于按门禁逐条写单测。
+"""
+from __future__ import annotations
+
+import base64
+import ipaddress
+import json
+import re
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, unquote, urlencode, urlsplit
+
+import yaml
+
+from core.parser import Node, parse_content
+from core.sampling import protocol_priority
+
+ALLOWED_SOURCE_HOSTS = frozenset({
+    "raw.githubusercontent.com",
+    "gist.githubusercontent.com",
+    "cdn.jsdelivr.net",
+})
+
+# 白名单本身已经排除了所有短链，这里单独列出只为给出准确原因，避免日志里出现"域名不允许"的模糊说法
+SHORT_LINK_HOSTS = frozenset({
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "v.gd", "ow.ly",
+    "cutt.ly", "shorturl.at", "rb.gy", "t.ly", "tiny.one", "rebrand.ly", "s.id",
+})
+
+MAX_SOURCE_URL_LENGTH = 2048
+MAX_SOURCE_NAME_LENGTH = 60
+DISCOVERY_LOG_KEEP = 30
+
+# owner/repo/ref/path：少于此段数的直链指向整页而非文件内容
+MIN_PATH_SEGMENTS = 4
+
+_ALLOWED_EXTENSIONS = frozenset({"", ".txt", ".yaml", ".yml", ".json"})
+_EXCLUDED_DIRS = frozenset({
+    "node_modules", "tests", "test", "docs", "assets", "asset", "images", "img", "src", "vendor",
+})
+_EXCLUDED_LEAF_PREFIXES = ("readme", "license", "changelog", "contributing", "security", "funding", "code_of_conduct")
+_HINT_TOKENS = frozenset({
+    "sub", "subscription", "subscriptions", "v2ray", "vless", "vmess", "trojan", "clash", "mihomo",
+    "singbox", "sing-box", "hy2", "hysteria2", "hysteria", "tuic", "ss", "nodes", "node", "proxy",
+    "proxies", "config", "configs", "all", "mixed", "merged", "base64", "free", "list",
+})
+MIN_CANDIDATE_FILE_BYTES = 512
+MAX_CANDIDATE_FILE_BYTES = 4 * 1024 * 1024
+
+_URL_LINE_RE = re.compile(r"^\s*-?\s*url:\s*(\S+)\s*$", re.MULTILINE)
+_HTTP_URL_RE = re.compile(r"https?://[^\s\"'<>()\[\]`]+")
+_SOURCE_NAME_BAD_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class DiscoveryError(RuntimeError):
+    """发现了无法继续的现场（缺池子快照、GitHub 全局限流等）。"""
+
+
+@dataclass(frozen=True)
+class DiscoveryPolicy:
+    min_stars: int = 3
+    min_repo_age_days: int = 30
+    max_repo_idle_days: int = 30
+    min_parsed_nodes: int = 15
+    min_new_nodes: int = 10
+    sample_size: int = 12
+    min_sample_passed: int = 3
+    min_sample_pass_rate: float = 0.10
+    max_new_sources: int = 3
+    max_active_sources: int = 120
+    max_candidates: int = 15
+    max_files_per_repo: int = 2
+    search_per_page: int = 10
+
+
+# ============================================================
+# 仓库信誉
+# ============================================================
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_api_time(value: Any) -> datetime | None:
+    """解析 GitHub 的 ISO8601 时间；无时区的按 UTC 补齐，保证能和 aware 的 now 相减。"""
+    if not isinstance(value, str) or not value:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class RepoInfo:
+    full_name: str
+    stars: int
+    fork: bool
+    archived: bool
+    created_at: datetime | None
+    pushed_at: datetime | None
+    default_branch: str = "main"
+
+    @classmethod
+    def from_api(cls, payload: Mapping[str, Any]) -> RepoInfo | None:
+        full_name = payload.get("full_name")
+        if not isinstance(full_name, str) or not full_name:
+            return None
+        return cls(
+            full_name=full_name,
+            stars=_as_int(payload.get("stargazers_count")),
+            fork=payload.get("fork") is True,
+            archived=payload.get("archived") is True,
+            created_at=parse_api_time(payload.get("created_at")),
+            pushed_at=parse_api_time(payload.get("pushed_at")),
+            default_branch=str(payload.get("default_branch") or "main"),
+        )
+
+
+def repo_rejection_reason(repo: RepoInfo, now: datetime, policy: DiscoveryPolicy) -> str | None:
+    """仓库级门槛；返回 None 表示可进入下一环。"""
+    if repo.fork:
+        return "repo-fork"
+    if repo.archived:
+        return "repo-archived"
+    if repo.created_at is None or repo.pushed_at is None:
+        return "repo-missing-timestamps"
+    if now - repo.pushed_at > timedelta(days=policy.max_repo_idle_days):
+        return "repo-stale"
+    age_days = (now - repo.created_at).days
+    if repo.stars < policy.min_stars and age_days < policy.min_repo_age_days:
+        return f"repo-young-unstarred:{repo.stars}star/{age_days}d"
+    return None
+
+
+# ============================================================
+# URL 白名单
+# ============================================================
+
+def normalize_source_url(url: str) -> str:
+    """去重用的归一化形式：小写 scheme/host、去掉 userinfo 与 fragment。"""
+    raw = url.strip()
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return raw
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host:
+        return raw
+    netloc = host if parts.port is None else f"{host}:{parts.port}"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
+
+
+def url_rejection_reason(url: str) -> str | None:
+    """订阅 URL 的准入检查；返回 None 表示可进入试抓。"""
+    raw = url.strip()
+    if not raw:
+        return "url-empty"
+    if len(raw) > MAX_SOURCE_URL_LENGTH:
+        return "url-too-long"
+    try:
+        parts = urlsplit(raw)
+        _ = parts.port  # 非法端口在这里抛 ValueError
+    except ValueError:
+        return "url-invalid"
+    if parts.username or parts.password:
+        return "url-credentials"
+    if parts.scheme.lower() != "https":
+        return f"url-not-https:{parts.scheme or 'none'}"
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host:
+        return "url-missing-host"
+    if not host.isascii():
+        return "url-non-ascii-host"
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return "url-ip-host"
+    if host in SHORT_LINK_HOSTS:
+        return "url-short-link"
+    if host not in ALLOWED_SOURCE_HOSTS:
+        return f"url-host-not-allowed:{host}"
+    segments = [segment for segment in unquote(parts.path).split("/") if segment]
+    if any(segment in {".", ".."} for segment in segments):
+        return "url-path-traversal"
+    if len(segments) < MIN_PATH_SEGMENTS:
+        return "url-path-too-shallow"
+    if any(not segment.isascii() for segment in segments):
+        return "url-non-ascii-path"
+    return None
+
+
+def extract_whitelisted_urls(text: str, limit: int) -> list[str]:
+    """从 README 等文本里挑出可直接抓取的订阅直链，按出现顺序去重。"""
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _HTTP_URL_RE.finditer(text):
+        url = match.group(0).rstrip(".,;:!?")
+        key = normalize_source_url(url)
+        if not key or key in seen:
+            continue
+        if url_rejection_reason(url) is not None:
+            continue
+        seen.add(key)
+        found.append(url)
+        if len(found) >= limit:
+            break
+    return found
+
+
+# ============================================================
+# 仓库文件树
+# ============================================================
+
+@dataclass(frozen=True)
+class TreeFile:
+    path: str
+    size: int
+
+
+def score_tree_path(path: str, size: int) -> int | None:
+    """给仓库里的文件打分；返回 None 表示不可能是订阅文件。"""
+    parts = path.split("/")
+    leaf = parts[-1]
+    stem, dot, suffix = leaf.rpartition(".")
+    extension = f".{suffix.lower()}" if dot else ""
+    if not dot:
+        stem = leaf
+    if extension not in _ALLOWED_EXTENSIONS:
+        return None
+    if leaf.lower().startswith(_EXCLUDED_LEAF_PREFIXES):
+        return None
+    if any(part.startswith(".") for part in parts):
+        return None
+    if any(part.lower() in _EXCLUDED_DIRS for part in parts[:-1]):
+        return None
+    if size < MIN_CANDIDATE_FILE_BYTES or size > MAX_CANDIDATE_FILE_BYTES:
+        return None
+    depth = len(parts) - 1
+    score = 3 if depth == 0 else (1 if depth == 1 else -1)
+    tokens = {token for token in re.split(r"[^A-Za-z0-9]+", stem.lower()) if token}
+    if tokens & {"sub", "subscription", "subscriptions"}:
+        score += 5
+    if tokens & _HINT_TOKENS:
+        score += 3
+    if extension in (".yaml", ".yml"):
+        score += 2
+    elif extension == ".txt":
+        score += 1
+    return score
+
+
+def select_candidate_paths(files: Sequence[TreeFile], *, max_paths: int) -> list[str]:
+    if max_paths <= 0:
+        return []
+    scored: list[tuple[int, str]] = []
+    for item in files:
+        score = score_tree_path(item.path, item.size)
+        if score is not None:
+            scored.append((score, item.path))
+    scored.sort(key=lambda pair: (-pair[0], pair[1]))
+    return [path for _, path in scored[:max_paths]]
+
+
+def build_raw_url(repo_full_name: str, branch: str, path: str) -> str:
+    return (
+        f"https://raw.githubusercontent.com/{repo_full_name}/"
+        f"{quote(branch, safe='')}/{quote(path, safe='/')}"
+    )
+
+
+# ============================================================
+# 来源命名
+# ============================================================
+
+def build_source_name(repo_full_name: str, path: str) -> str:
+    owner = repo_full_name.split("/")[0] or "source"
+    leaf = path.rsplit("/", 1)[-1]
+    stem = leaf.split(".", 1)[0] or "sub"
+    name = _SOURCE_NAME_BAD_CHARS.sub("-", f"{owner}-{stem}").strip("-.")
+    return name[:MAX_SOURCE_NAME_LENGTH] or "source"
+
+
+def unique_source_name(name: str, taken: set[str]) -> str:
+    if name not in taken:
+        return name
+    for index in range(2, 100):
+        suffix = f"-{index}"
+        candidate = name[: MAX_SOURCE_NAME_LENGTH - len(suffix)] + suffix
+        if candidate not in taken:
+            return candidate
+    raise DiscoveryError(f"cannot allocate a unique source name for {name}")
+
+
+# ============================================================
+# 试抓结果判定
+# ============================================================
+
+@dataclass(frozen=True)
+class NodeAssessment:
+    parsed: int
+    duplicate: int
+    unique_nodes: tuple[Node, ...]
+
+    @property
+    def new_nodes(self) -> int:
+        return len(self.unique_nodes)
+
+
+def assess_nodes(text: str, pool_fingerprints: set[str], policy: DiscoveryPolicy) -> tuple[str | None, NodeAssessment]:
+    """解析订阅内容并对照现有池子算净新增。"""
+    nodes = parse_content(text)
+    unique: list[Node] = []
+    seen: set[str] = set()
+    for node in nodes:
+        fingerprint = node.fingerprint()
+        if fingerprint in pool_fingerprints or fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        unique.append(node)
+    assessment = NodeAssessment(parsed=len(nodes), duplicate=len(nodes) - len(unique), unique_nodes=tuple(unique))
+    if len(nodes) < policy.min_parsed_nodes:
+        return f"too-few-nodes:{len(nodes)}<{policy.min_parsed_nodes}", assessment
+    if len(unique) < policy.min_new_nodes:
+        return f"too-few-net-new-nodes:{len(unique)}<{policy.min_new_nodes}", assessment
+    return None, assessment
+
+
+def select_sample(nodes: Sequence[Node], limit: int) -> list[Node]:
+    """按协议轮转取样，保证小众协议也能拿到测试名额；排序键固定，结果可复现。"""
+    if limit <= 0:
+        return []
+    if len(nodes) <= limit:
+        return list(nodes)
+    groups: dict[str, list[Node]] = {}
+    for node in sorted(nodes, key=lambda item: (protocol_priority(item.type), item.fingerprint())):
+        groups.setdefault(node.type, []).append(node)
+    order = sorted(groups, key=protocol_priority)
+    picked: list[Node] = []
+    index = 0
+    while len(picked) < limit:
+        progressed = False
+        for node_type in order:
+            if len(picked) >= limit:
+                break
+            if index < len(groups[node_type]):
+                picked.append(groups[node_type][index])
+                progressed = True
+        if not progressed:
+            break
+        index += 1
+    return picked
+
+
+def connectivity_rejection(passed: int, sample_size: int, policy: DiscoveryPolicy) -> str | None:
+    if sample_size <= 0:
+        return "no-sample"
+    pass_rate = passed / sample_size
+    if passed < policy.min_sample_passed or pass_rate < policy.min_sample_pass_rate:
+        return f"low-connectivity:{passed}/{sample_size}"
+    return None
+
+
+# ============================================================
+# 容量与配置写入
+# ============================================================
+
+@dataclass(frozen=True)
+class AcceptedSource:
+    url: str
+    name: str
+    parsed_nodes: int
+    new_nodes: int
+    sample_size: int
+    sample_passed: int
+
+
+def count_active_sources(entries: Iterable[Mapping[str, Any]]) -> int:
+    total = 0
+    for entry in entries:
+        if entry.get("enabled") is False:
+            continue
+        if str(entry.get("url") or "").strip():
+            total += 1
+    return total
+
+
+def capacity_remaining(active_sources: int, policy: DiscoveryPolicy) -> int:
+    """本轮还能新增几个源：单次上限与总数封顶取小。"""
+    return max(0, min(policy.max_new_sources, policy.max_active_sources - active_sources))
+
+
+def build_source_entry(source: AcceptedSource, discovered: date) -> dict[str, Any]:
+    return {
+        "url": source.url,
+        "name": source.name,
+        "kind": "url",
+        "discovered": discovered.isoformat(),
+    }
+
+
+def render_source_entries(entries: Sequence[Mapping[str, Any]]) -> str:
+    lines: list[str] = []
+    for entry in entries:
+        lines.append(f"- url: {entry['url']}")
+        lines.append(f"  name: {entry['name']}")
+        lines.append(f"  kind: {entry.get('kind', 'url')}")
+        if entry.get("discovered"):
+            lines.append(f"  discovered: {entry['discovered']}")
+    return "\n".join(lines) + "\n" if lines else ""
+
+
+def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]) -> str:
+    """按现有格式追加条目；已有文本逐字节保留，避免整文件重排产生大 diff。"""
+    block = render_source_entries(entries)
+    if not block:
+        return config_text
+    base = config_text if config_text.endswith("\n") or not config_text else config_text + "\n"
+    return base + block
+
+
+def load_sources_entries(config_text: str) -> list[Mapping[str, Any]]:
+    """把 sources.yaml 解析成映射列表；字符串条目按 url 归一成映射。无法解析时返回空列表。"""
+    try:
+        payload = yaml.safe_load(config_text)
+    except yaml.YAMLError:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    raw_entries = payload.get("sources")
+    if not isinstance(raw_entries, list):
+        return []
+    entries: list[Mapping[str, Any]] = []
+    for entry in raw_entries:
+        if isinstance(entry, str):
+            entries.append({"url": entry})
+        elif isinstance(entry, dict):
+            entries.append(entry)
+    return entries
+
+
+def extract_source_urls(config_text: str) -> set[str]:
+    entries = load_sources_entries(config_text)
+    if not entries:
+        # YAML 坏掉时退回逐行匹配，仍然能保住历史黑名单的基本能力
+        return {
+            normalized
+            for match in _URL_LINE_RE.finditer(config_text)
+            if (normalized := normalize_source_url(match.group(1)))
+        }
+    urls: set[str] = set()
+    for entry in entries:
+        url = entry.get("url")
+        if isinstance(url, str) and url.strip():
+            urls.add(normalize_source_url(url))
+    return urls
+
+
+def disabled_source_urls(config_text: str) -> set[str]:
+    urls: set[str] = set()
+    for entry in load_sources_entries(config_text):
+        if entry.get("enabled") is not False:
+            continue
+        url = entry.get("url")
+        if isinstance(url, str) and url.strip():
+            urls.add(normalize_source_url(url))
+    return urls
+
+
+def historical_removed_urls(historical_texts: Iterable[str], current_text: str) -> set[str]:
+    """历史上出现过、现在已不在配置里的 URL：这些是曾被移除或停用过的源。"""
+    ever_present: set[str] = set()
+    for text in historical_texts:
+        ever_present |= extract_source_urls(text)
+    return ever_present - extract_source_urls(current_text)
+
+
+# ============================================================
+# 发现日志
+# ============================================================
+
+def load_discovery_log(path: str | Path) -> list[dict[str, Any]]:
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    runs = payload.get("runs") if isinstance(payload, dict) else payload
+    if not isinstance(runs, list):
+        return []
+    return [run for run in runs if isinstance(run, dict)]
+
+
+def append_discovery_log(
+    records: Sequence[Mapping[str, Any]],
+    record: Mapping[str, Any],
+    keep: int = DISCOVERY_LOG_KEEP,
+) -> list[dict[str, Any]]:
+    merged = [dict(item) for item in records]
+    merged.append(dict(record))
+    return merged[-max(keep, 1):]
+
+
+def dump_discovery_log(records: Sequence[Mapping[str, Any]]) -> str:
+    return json.dumps({"runs": list(records)}, ensure_ascii=False, indent=2) + "\n"
+
+
+# ============================================================
+# GitHub 只读客户端
+# ============================================================
+
+Transport = Callable[[str], tuple[int, bytes]]
+
+
+class GitHubClient:
+    """只读 GitHub REST 客户端；transport 可替换，单测不联网。"""
+
+    def __init__(self, token: str | None = None, transport: Transport | None = None, timeout: float = 30.0) -> None:
+        self.token = token
+        self.timeout = timeout
+        self._transport: Transport = transport or self._http_get
+        self.errors: list[str] = []
+
+    def _http_get(self, url: str) -> tuple[int, bytes]:
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "autonodes-discovery/1.0",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            self.errors.append(f"transport-error:{type(exc).__name__}")
+            return 0, b""
+
+    def _get_json(self, path: str) -> Any | None:
+        status, body = self._transport(f"https://api.github.com{path}")
+        if status != 200:
+            self.errors.append(f"http-{status}:{path}")
+            return None
+        try:
+            return json.loads(body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.errors.append(f"bad-json:{path}")
+            return None
+
+    def search_repositories(self, query: str, per_page: int = 10) -> list[RepoInfo]:
+        params = urlencode({"q": query, "sort": "updated", "order": "desc", "per_page": per_page})
+        payload = self._get_json(f"/search/repositories?{params}")
+        if not isinstance(payload, dict):
+            return []
+        items = payload.get("items")
+        if not isinstance(items, list):
+            return []
+        repos: list[RepoInfo] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            repo = RepoInfo.from_api(item)
+            if repo is not None:
+                repos.append(repo)
+        return repos
+
+    def list_tree(self, full_name: str, ref: str) -> list[TreeFile]:
+        payload = self._get_json(f"/repos/{full_name}/git/trees/{quote(ref, safe='')}?recursive=1")
+        if not isinstance(payload, dict):
+            return []
+        items = payload.get("tree")
+        if not isinstance(items, list):
+            return []
+        files: list[TreeFile] = []
+        for item in items:
+            if not isinstance(item, dict) or item.get("type") != "blob":
+                continue
+            path = item.get("path")
+            if isinstance(path, str) and path:
+                files.append(TreeFile(path=path, size=_as_int(item.get("size"))))
+        return files
+
+    def list_file_commits(self, full_name: str, path: str, limit: int = 300) -> list[str]:
+        """列出改动过某个文件的提交（新→旧），用于重建历史 URL 黑名单。"""
+        if limit <= 0:
+            return []
+        per_page = min(max(limit, 1), 100)
+        shas: list[str] = []
+        page = 1
+        while len(shas) < limit and page <= 10:
+            params = urlencode({"path": path, "per_page": per_page, "page": page})
+            payload = self._get_json(f"/repos/{full_name}/commits?{params}")
+            if not isinstance(payload, list) or not payload:
+                break
+            for item in payload:
+                if isinstance(item, dict) and isinstance(item.get("sha"), str):
+                    shas.append(item["sha"])
+            if len(payload) < per_page:
+                break
+            page += 1
+        return shas[:limit]
+
+    def file_text(self, full_name: str, path: str, ref: str) -> str | None:
+        payload = self._get_json(f"/repos/{full_name}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}")
+        if not isinstance(payload, dict):
+            return None
+        content = payload.get("content")
+        if payload.get("encoding") != "base64" or not isinstance(content, str):
+            return None
+        try:
+            return base64.b64decode(content).decode("utf-8", errors="replace")
+        except (ValueError, TypeError):
+            return None
