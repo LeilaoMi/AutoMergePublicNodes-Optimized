@@ -518,11 +518,15 @@ def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
 
     def _handler(url: str) -> tuple[int, bytes]:
         for prefix, payload in routes:
-            if prefix in url:
-                body = payload(url) if callable(payload) else payload
-                if body is None:
-                    return default_status, b'{"message":"error"}'
-                return 200, json.dumps(body).encode("utf-8")
+            if prefix.startswith("="):
+                if url != f"https://api.github.com{prefix[1:]}":
+                    continue
+            elif prefix not in url:
+                continue
+            body = payload(url) if callable(payload) else payload
+            if body is None:
+                return default_status, b'{"message":"error"}'
+            return 200, json.dumps(body).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler
@@ -568,14 +572,25 @@ class GitHubClientTests(unittest.TestCase):
         files = client.list_tree("owner/repo", "main")
         self.assertEqual(files, [TreeFile("sub.txt", 5000), TreeFile("no-size.txt", 0)])
 
-    def test_list_file_commits_respects_limit(self):
-        commits = [{"sha": f"sha{index}"} for index in range(3)]
+    def test_list_file_commits_respects_limit_and_flags_truncation(self):
+        commits = [{"sha": f"sha{index}"} for index in range(4)]
         client = GitHubClient(transport=_transport([("/commits?", commits)]))
-        self.assertEqual(client.list_file_commits("owner/repo", "config/sources.yaml", limit=2), ["sha0", "sha1"])
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=2)
+        self.assertEqual(history.shas, ["sha0", "sha1"])
+        self.assertTrue(history.truncated)
+
+    def test_list_file_commits_complete_history_not_truncated(self):
+        commits = [{"sha": f"sha{index}"} for index in range(2)]
+        client = GitHubClient(transport=_transport([("/commits?", commits)]))
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=5)
+        self.assertEqual(history.shas, ["sha0", "sha1"])
+        self.assertFalse(history.truncated)
 
     def test_list_file_commits_stops_on_error(self):
         client = GitHubClient(transport=lambda url: (500, b""))
-        self.assertEqual(client.list_file_commits("owner/repo", "config/sources.yaml", limit=5), [])
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=5)
+        self.assertEqual(history.shas, [])
+        self.assertFalse(history.truncated)
 
     def test_file_text_decodes_base64(self):
         payload = _base64_file("sources: []\n")
@@ -680,6 +695,7 @@ class RunDiscoveryTests(unittest.TestCase):
                 "/repos/owner2/repo2/contents/README.md",
                 _base64_file("subscription: https://raw.githubusercontent.com/owner2/repo2/main/all.txt\n"),
             ),
+            ("=/repos/owner2/repo2", _repo_payload("owner2/repo2")),
             (
                 "/repos/owner3/repo3/git/trees/main",
                 {"tree": [{"path": "sub.txt", "type": "blob", "size": 9000}]},
@@ -847,8 +863,97 @@ class RunDiscoveryTests(unittest.TestCase):
 
         stats: Counter[str] = Counter()
         repo = RepoInfo("owner1/repo1", 10, False, False, NOW - timedelta(days=300), NOW, "feat/x")
-        self.assertEqual(_repo_candidates(self._client(), repo, DiscoveryPolicy(), set(), stats), [])
+        out = _repo_candidates(self._client(), repo, DiscoveryPolicy(), set(), stats, NOW, {})
+        self.assertEqual(out, [])
         self.assertEqual(stats["branch-with-slash"], 1)
+
+    def test_history_truncated_aborts_run(self):
+        deps = self._deps()
+        routes: list[tuple[str, Any]] = [
+            (f"/repos/{self.repo}/commits?", [{"sha": f"h{index}"} for index in range(4)]),
+            (f"/repos/{self.repo}/contents/config/sources.yaml", _base64_file(HISTORY_CONFIG_TEXT)),
+        ]
+        client = GitHubClient(transport=_transport(routes))
+        args = self._args("--apply", "--history-commits", "2")
+        with self.assertRaises(DiscoveryError):
+            self._run(args, DiscoveryDeps(client=client, fetch_text=deps.fetch_text, test_nodes=deps.test_nodes))
+        self.assertEqual(self.config.read_text(encoding="utf-8"), CONFIG_TEXT)
+
+    def test_history_error_stops_reading_early(self):
+        called: list[str] = []
+
+        def _handler(url: str) -> tuple[int, bytes]:
+            called.append(url)
+            if "/commits?" in url:
+                return 200, json.dumps([{"sha": f"h{index}"} for index in range(5)]).encode()
+            return 500, b"boom"
+
+        deps = self._deps()
+        client = GitHubClient(transport=_handler)
+        with self.assertRaises(DiscoveryError):
+            self._run(self._args("--apply"), DiscoveryDeps(
+                client=client, fetch_text=deps.fetch_text, test_nodes=deps.test_nodes
+            ))
+        contents_calls = [url for url in called if "/contents/config/sources.yaml" in url]
+        self.assertEqual(len(contents_calls), 1)  # 第一次失败就停，不再逐条重试
+
+    def test_readme_link_to_untrusted_repo_is_skipped(self):
+        deps = self._deps()
+        routes: list[tuple[str, Any]] = [
+            (f"/repos/{self.repo}/commits?", [{"sha": "hist1"}]),
+            (f"/repos/{self.repo}/contents/config/sources.yaml", _base64_file(CONFIG_TEXT)),
+            ("/search/repositories", {"items": [_repo_payload("owner2/repo2")]}),
+            ("/repos/owner2/repo2/git/trees/main", {"tree": [{"path": "README.md", "type": "blob", "size": 9000}]}),
+            (
+                "/repos/owner2/repo2/contents/README.md",
+                _base64_file("sub: https://raw.githubusercontent.com/tiny/newrepo/main/all.txt\n"),
+            ),
+            (
+                "=/repos/tiny/newrepo",
+                {
+                    "full_name": "tiny/newrepo",
+                    "stargazers_count": 0,
+                    "fork": False,
+                    "archived": False,
+                    "created_at": _api_time(NOW - timedelta(days=3)),
+                    "pushed_at": _api_time(NOW),
+                    "default_branch": "main",
+                },
+            ),
+        ]
+        client = GitHubClient(transport=_transport(routes))
+        candidates, stats = collect_candidates(client, DiscoveryPolicy(), NOW, set())
+        self.assertEqual(candidates, [])
+        self.assertEqual(stats["readme-repo-young-unstarred"], 1)
+        self.assertEqual(deps.client.errors, [])
+
+    def test_pin_public_ips_rewrites_host_and_keeps_sni(self):
+        from tools.discover_new_sources import _pin_public_ips
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443"
+            "?encryption=none&security=tls&sni=node.example&type=ws#x"
+        )[0]
+
+        async def _public(host: str, port: int, timeout: float) -> list[str]:
+            return ["93.184.216.34"]
+
+        async def _private(host: str, port: int, timeout: float) -> list[str]:
+            return ["10.0.0.5"]
+
+        async def _nothing(host: str, port: int, timeout: float) -> list[str]:
+            return []
+
+        pinned, dropped = asyncio.run(_pin_public_ips([node], resolver=_public))
+        self.assertEqual(dropped, 0)
+        self.assertEqual(pinned[0].server, "93.184.216.34")
+        self.assertEqual(pinned[0].raw["tls"]["server_name"], "node.example")
+        self.assertEqual(node.server, "node.example")  # 原始节点不被修改
+
+        _, dropped_private = asyncio.run(_pin_public_ips([node], resolver=_private))
+        self.assertEqual(dropped_private, 1)
+        _, dropped_unresolved = asyncio.run(_pin_public_ips([node], resolver=_nothing))
+        self.assertEqual(dropped_unresolved, 1)
 
     def test_load_pool_fingerprints_enforces_gate_input(self):
         self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)

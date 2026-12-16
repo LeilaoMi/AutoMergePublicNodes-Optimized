@@ -3,8 +3,9 @@
 判定链固定按下面的顺序执行，任何一环不过都返回可读原因，调用方可原样写进日志：
 
 1. ``repo_rejection_reason``：非 fork、未归档、近 30 天有推送、星标与建库天数双条件
-2. ``url_rejection_reason``：https + 代码托管直链白名单，拒绝 userinfo / IP / 短链 / 路径穿越
-3. ``assess_nodes``：至少 ``min_parsed_nodes`` 个有效节点，且至少 ``min_new_nodes`` 个池中没有的净新增
+2. ``url_rejection_reason``：https + 代码托管直链白名单，拒绝 userinfo / IP / 短链 / 路径穿越 / 百分号编码路径
+3. ``assess_nodes``：先剔私网与云元数据地址，再要求至少 ``min_parsed_nodes`` 个节点、
+   其中至少 ``min_new_nodes`` 个池中没有
 4. ``connectivity_rejection``：抽样实测至少 ``min_sample_passed`` 个真通且通过率达标
 5. ``capacity_remaining``：单次新增数量与活跃源总数封顶
 
@@ -565,6 +566,12 @@ def dump_discovery_log(records: Sequence[Mapping[str, Any]]) -> str:
 Transport = Callable[[str], tuple[int, bytes]]
 
 
+@dataclass(frozen=True)
+class CommitHistory:
+    shas: list[str]
+    truncated: bool
+
+
 class GitHubClient:
     """只读 GitHub REST 客户端；transport 可替换，单测不联网。"""
 
@@ -640,14 +647,24 @@ class GitHubClient:
                 files.append(TreeFile(path=path, size=_as_int(item.get("size"))))
         return files
 
-    def list_file_commits(self, full_name: str, path: str, limit: int = 300) -> list[str]:
-        """列出改动过某个文件的提交（新→旧），用于重建历史 URL 黑名单。"""
+    def get_repo(self, full_name: str) -> RepoInfo | None:
+        """取单个仓库的元数据；README 里指向别家仓库的直链也要过同一套信誉门槛。"""
+        payload = self._get_json(f"/repos/{full_name}")
+        if not isinstance(payload, dict):
+            return None
+        return RepoInfo.from_api(payload)
+
+    def list_file_commits(self, full_name: str, path: str, limit: int = 300) -> CommitHistory:
+        """列出改动过某个文件的提交（新→旧），用于重建历史 URL 黑名单。
+
+        多取一条才能判断是否被 ``limit`` 截断：截断的历史不能当作完整黑名单用。
+        """
         if limit <= 0:
-            return []
-        per_page = min(max(limit, 1), 100)
+            return CommitHistory(shas=[], truncated=False)
+        per_page = min(limit + 1, 100)
         shas: list[str] = []
         page = 1
-        while len(shas) < limit and page <= 10:
+        while len(shas) <= limit and page <= 10:
             params = urlencode({"path": path, "per_page": per_page, "page": page})
             payload = self._get_json(f"/repos/{full_name}/commits?{params}")
             if not isinstance(payload, list) or not payload:
@@ -658,7 +675,7 @@ class GitHubClient:
             if len(payload) < per_page:
                 break
             page += 1
-        return shas[:limit]
+        return CommitHistory(shas=shas[:limit], truncated=len(shas) > limit)
 
     def file_text(self, full_name: str, path: str, ref: str) -> str | None:
         """取某个提交里的文件；该提交里文件不存在（404）返回 None 且不计错误，其余失败计入 errors。"""

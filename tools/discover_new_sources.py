@@ -21,7 +21,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -199,11 +199,19 @@ def prepare_context(
     current_urls = extract_source_urls(config_text)
     disabled_urls = disabled_source_urls(config_text)
     errors_before = len(client.errors)
+    history = client.list_file_commits(repo, repo_config_path, history_commits)
+    if history.truncated:
+        raise DiscoveryError(
+            f"{repo_config_path} 的提交历史超过 {history_commits} 条没读完，"
+            "黑名单无法保证完整，本轮不入库；请调大 --history-commits"
+        )
     history_texts: list[str] = []
-    for sha in client.list_file_commits(repo, repo_config_path, history_commits):
+    for sha in history.shas:
         text = client.file_text(repo, repo_config_path, sha)
         if text:
             history_texts.append(text)
+        if len(client.errors) > errors_before:
+            break  # 不在注定失败的请求上继续等待
     if len(client.errors) > errors_before:
         # 历史读不全就不能确认哪些 URL 被移除过，宁可本轮不写，也不把死源捡回来
         raise DiscoveryError(
@@ -257,12 +265,32 @@ def _url_owner(url: str) -> str:
     return parts[0] if parts else ""
 
 
+def _url_repo(url: str) -> str | None:
+    """从白名单直链里取出 `owner/repo`；gist 没有仓库元数据，返回 None。"""
+    try:
+        parts = [segment for segment in urlsplit(url).path.split("/") if segment]
+    except ValueError:
+        return None
+    if len(parts) < 2:
+        return None
+    if parts[0] == "gh":  # jsDelivr: /gh/<owner>/<repo>@<ref>/...
+        if len(parts) < 3:
+            return None
+        return f"{parts[1]}/{parts[2].split('@', 1)[0]}"
+    host = (urlsplit(url).hostname or "").lower()
+    if host == "gist.githubusercontent.com":
+        return None
+    return f"{parts[0]}/{parts[1]}"
+
+
 def _repo_candidates(
     client: GitHubClient,
     repo: RepoInfo,
     policy: DiscoveryPolicy,
     seen: set[str],
     stats: Counter[str],
+    now: datetime,
+    repo_cache: dict[str, RepoInfo | None],
 ) -> list[Candidate]:
     """先看文件树里的订阅文件；一个都没有时退到 README 里的直链。"""
     if "/" in repo.default_branch:
@@ -290,8 +318,24 @@ def _repo_candidates(
         if key in seen:
             stats["known-url"] += 1
             continue
+        # 先进 seen：同一轮里被信誉门槛拒掉的链接不必被后面几组关键词反复评审
         seen.add(key)
-        owner = _url_owner(url) or repo.full_name.split("/")[0]
+        target_repo = _url_repo(url)
+        if target_repo is None:
+            stats["readme-no-repo"] += 1
+            continue
+        if target_repo not in repo_cache:
+            repo_cache[target_repo] = client.get_repo(target_repo)
+        target = repo_cache[target_repo]
+        if target is None:
+            stats["readme-repo-unknown"] += 1
+            continue
+        # README 里的链接可能指向别家仓库，那边也得过同一套信誉门槛
+        reason = repo_rejection_reason(target, now, policy)
+        if reason:
+            stats[f"readme-{reason.split(':')[0]}"] += 1
+            continue
+        owner = target_repo.split("/")[0]
         candidates.append(Candidate(url=url, repo=f"{owner}/readme", path=_url_leaf(url), origin="readme"))
     return candidates
 
@@ -305,6 +349,7 @@ def collect_candidates(
     stats: Counter[str] = Counter()
     candidates: list[Candidate] = []
     seen = set(blocked_urls)
+    repo_cache: dict[str, RepoInfo | None] = {}
     since = (now - timedelta(days=policy.max_repo_idle_days)).date().isoformat()
     for query in SEARCH_QUERIES:
         if len(candidates) >= policy.max_candidates:
@@ -318,7 +363,8 @@ def collect_candidates(
                 stats[reason.split(":")[0]] += 1
                 continue
             stats["repos_eligible"] += 1
-            for candidate in _repo_candidates(client, repo, policy, seen, stats):
+            repo_cache.setdefault(repo.full_name, repo)
+            for candidate in _repo_candidates(client, repo, policy, seen, stats, now, repo_cache):
                 if len(candidates) >= policy.max_candidates:
                     break
                 candidates.append(candidate)
@@ -329,27 +375,46 @@ def collect_candidates(
 # 单个候选的判定
 # ============================================================
 
-async def _drop_internal_hosts(nodes: Sequence[Node], timeout: float = 3.0) -> tuple[list[Node], int]:
-    """域名节点先解析一遍：解析到私网/保留地址的一律不测。
+async def _resolve_host_ips(host: str, port: int, timeout: float) -> list[str]:
+    try:
+        infos = await asyncio.wait_for(
+            asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM),
+            timeout=timeout,
+        )
+    except OSError:
+        return []
+    return [str(info[4][0]) for info in infos]
 
-    `filter_ssrf` 只拦 IP 字面量；如果恶意源把 server 写成解析到 127.0.0.1 的域名，
-    sing-box 仍会向内网发起连接，所以抽样后再做一次解析层校验（与主流水线的
-    `_resolve_safe_ips` 同一口径）。解析失败等同于不可用，不送测。
+
+async def _pin_public_ips(
+    nodes: Sequence[Node],
+    timeout: float = 3.0,
+    resolver: Callable[[str, int, float], Awaitable[list[str]]] = _resolve_host_ips,
+) -> tuple[list[Node], int]:
+    """把节点 server 钉到校验过的公网 IP，返回 (可测节点, 被剔除数)。
+
+    `filter_ssrf` 只拦 IP 字面量；域名节点如果只做一次解析检查，送测时 sing-box
+    会再解析一次，中间可被 DNS 重绑定换成回环/内网地址（TOCTOU）。所以这里直接把
+    server 换成解析并校验过的 IP：TLS 的 `server_name` 与 transport 的 Host 留在
+    节点上，SNI、证书和 Host 路由行为不变。解析失败或全部解析到私网的节点不送测。
     """
 
-    async def _safe(node: Node) -> bool:
-        try:
-            infos = await asyncio.wait_for(
-                asyncio.get_running_loop().getaddrinfo(node.server, node.server_port, type=socket.SOCK_STREAM),
-                timeout=timeout,
-            )
-        except Exception:
-            return False
-        return bool(infos) and not any(is_ssrf_target(str(info[4][0])) for info in infos)
+    async def _resolve_public(node: Node) -> str | None:
+        for ip in await resolver(node.server, node.server_port, timeout):
+            if not is_ssrf_target(ip):
+                return ip
+        return None
 
-    flags = await asyncio.gather(*[_safe(node) for node in nodes])
-    kept = [node for node, ok in zip(nodes, flags, strict=True) if ok]
-    return kept, len(nodes) - len(kept)
+    resolved = await asyncio.gather(*[_resolve_public(node) for node in nodes])
+    pinned: list[Node] = []
+    for node, ip in zip(nodes, resolved, strict=True):
+        if ip is None:
+            continue
+        if ip == node.server:
+            pinned.append(node)
+            continue
+        pinned.append(replace(node, server=ip, raw=dict(node.raw)))
+    return pinned, len(nodes) - len(pinned)
 
 
 async def evaluate_candidate(
@@ -381,7 +446,7 @@ async def evaluate_candidate(
         evaluation.duration = time.monotonic() - started
         return evaluation
 
-    sample, internal = await _drop_internal_hosts(select_sample(assessment.unique_nodes, policy.sample_size))
+    sample, internal = await _pin_public_ips(select_sample(assessment.unique_nodes, policy.sample_size))
     evaluation.ssrf_blocked += internal
     evaluation.sample_size = len(sample)
     if sample:
