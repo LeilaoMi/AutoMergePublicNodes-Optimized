@@ -60,6 +60,7 @@ jobs:
         # 具体用了哪个池会打印在下一步日志里。output/all.urls 已被 .gitignore 排除，不会被提交。
         run: |
           set -euo pipefail
+          mkdir -p output
           if git fetch --depth 1 origin data 2>/dev/null && git show "FETCH_HEAD:output/all.urls" > output/all.urls 2>/dev/null; then
             echo "restored output/all.urls from data branch ($(wc -l < output/all.urls) lines)"
           else

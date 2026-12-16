@@ -626,7 +626,7 @@ async def run_discovery(
         verdict = "accepted" if evaluation.reason is None else evaluation.reason
         print(
             f"[discovery] [{index}/{len(candidates)}] {candidate.url} "
-            f"parsed={evaluation.parsed} new={evaluation.new_nodes} "
+            f"parsed={evaluation.parsed} new={evaluation.new_nodes}/{evaluation.verified_new} "
             f"sample={evaluation.sample_passed}/{evaluation.sample_size} → {verdict}",
             flush=True,
         )
