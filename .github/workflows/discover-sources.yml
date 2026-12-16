@@ -120,8 +120,20 @@ jobs:
             exit 0
           fi
           git commit -m "chore(sources): 每周自动发现新源 $(TZ='Asia/Shanghai' date '+%Y-%m-%d')"
+          validate_config() {
+            python tools/validate_config.py \
+              --sources config/sources.yaml \
+              --filter-rules config/filter_rules.yaml \
+              --scoring-rules 'config/scoring*.yaml'
+          }
           for attempt in 1 2 3 4 5; do
             if git pull --rebase --autostash origin "$DEFAULT_BRANCH"; then
+              # rebase 可能把并发新增的同一 URL 与我们的追加无冲突地并在一起，
+              # 那样会推出重复 URL；推之前必须重新过一遍配置校验
+              if ! validate_config; then
+                echo "::error::rebase 后的 config/sources.yaml 未通过 validate_config，停止推送"
+                exit 1
+              fi
               if git push origin "HEAD:$DEFAULT_BRANCH"; then
                 echo "pushed on attempt ${attempt}"
                 exit 0

@@ -978,6 +978,34 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(verified), 7)
         self.assertEqual(dropped, 0)
 
+    def test_pin_fills_empty_tls_server_name(self):
+        from tools.discover_new_sources import _pin_node_to
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443?encryption=none&security=tls#a"
+        )[0]
+        node.raw["tls"]["server_name"] = ""  # Clash 里 servername: "" 的等价形态
+        pinned = _pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.server, "93.184.216.34")
+        self.assertEqual(pinned.raw["tls"]["server_name"], "node.example")
+        self.assertEqual(node.raw["tls"]["server_name"], "")  # 原节点不被修改
+
+    def test_passed_flags_use_node_identity_not_fingerprint(self):
+        from core.tester import TestResult
+        from tools.discover_new_sources import passed_flags
+
+        a = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node-a.example:443?encryption=none&security=tls&sni=a.example&type=ws&path=%2Fa#a"
+        )[0]
+        b = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node-b.example:443?encryption=none&security=tls&sni=b.example&type=ws&path=%2Fb#b"
+        )[0]
+        # 钉到同一个 IP 后两个节点指纹重合，但只有 a 真的测通
+        a.server = b.server = "93.184.216.34"
+        self.assertEqual(a.fingerprint(), b.fingerprint())
+        results = [TestResult(node=a, success=True), TestResult(node=b, success=False)]
+        self.assertEqual(passed_flags([a, b], results), [True, False])
+
     def test_load_pool_fingerprints_enforces_gate_input(self):
         self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)
         self.assertEqual(load_pool_fingerprints([self.work / "missing.urls"]), set())

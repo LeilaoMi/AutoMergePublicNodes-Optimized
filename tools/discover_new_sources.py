@@ -61,7 +61,7 @@ from core.discovery import (
 from core.fetcher import fetch_text_validated
 from core.filtering import is_ssrf_target
 from core.parser import Node, parse_content
-from core.tester import SingBoxTester
+from core.tester import SingBoxTester, TestResult
 from tools.validate_config import validate_sources
 
 CST = timezone(timedelta(hours=8))
@@ -389,6 +389,12 @@ def _pin_node_to(node: Node, ip: str) -> Node:
     依赖 Host 路由的服务端会拒握手，好源会被误判成连不通。
     """
     raw = dict(node.raw)
+    tls = raw.get("tls")
+    if isinstance(tls, dict) and tls.get("enabled") and not str(tls.get("server_name") or "").strip():
+        # 空 server_name 时 sing-box 用拨号地址做证书校验名，钉 IP 后必须补回原域名
+        tls = dict(tls)
+        tls["server_name"] = node.server
+        raw["tls"] = tls
     transport = raw.get("transport")
     if isinstance(transport, dict):
         transport = dict(transport)
@@ -693,6 +699,16 @@ def _fetch_source_text(url: str, timeout: int) -> Awaitable[tuple[bool, str, int
     return fetch_text_validated(url, timeout=timeout, retries=1)
 
 
+def passed_flags(nodes: Sequence[Node], results: Sequence[TestResult]) -> list[bool]:
+    """按对象身份回填真测结果。
+
+    不能用 fingerprint：不同域名的节点钉到同一个公网 IP 后，协议/端口/UUID
+    相同的节点指纹会重合，一个成功会被算到别的节点头上。
+    """
+    passed = {id(result.node) for result in results if result.success}
+    return [id(node) in passed for node in nodes]
+
+
 def make_node_tester(sb_path: str, concurrency: int, min_latency_ms: float, test_timeout: float) -> Callable[[Sequence[Node]], Awaitable[Sequence[bool]]]:
     async def _test(nodes: Sequence[Node]) -> Sequence[bool]:
         tester = SingBoxTester(
@@ -701,9 +717,7 @@ def make_node_tester(sb_path: str, concurrency: int, min_latency_ms: float, test
             min_latency_ms=min_latency_ms,
             test_one_timeout=test_timeout,
         )
-        results = await tester.test_all(list(nodes))
-        passed = {result.node.fingerprint() for result in results if result.success}
-        return [node.fingerprint() in passed for node in nodes]
+        return passed_flags(nodes, await tester.test_all(list(nodes)))
 
     return _test
 
