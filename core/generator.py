@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import replace
 from typing import Any
 from urllib.parse import quote
@@ -18,6 +19,22 @@ from urllib.parse import quote
 import yaml
 
 from core.parser import Node
+
+
+class _ClashDumper(yaml.SafeDumper):
+    """PyYAML 用 YAML 1.1 规则决定是否加引号，会把 08/09 这类字符串写成裸值，
+    go-yaml（mihomo）按数字解析后报 invalid REALITY short ID。这里对这些值强制加引号。"""
+
+
+_AMBIGUOUS_PLAIN_RE = re.compile(r"^[-+]?(?:0[0-9]+|0x[0-9a-fA-F]+|0o[0-7]+|[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)$")
+
+
+def _represent_str(dumper: yaml.SafeDumper, data: str) -> yaml.ScalarNode:
+    style = "'" if _AMBIGUOUS_PLAIN_RE.match(data) or data.lower() in ("true", "false", "null", "~") else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
+
+
+_ClashDumper.add_representer(str, _represent_str)
 
 
 def atomic_write(path: str, content: str, encoding: str = "utf-8") -> None:
@@ -125,9 +142,55 @@ def _ensure_unique_tags(nodes: list[Node]) -> None:
 # Node → URL (V2Ray 订阅格式)
 # ============================================================
 
+def _url_host(server: str) -> str:
+    """URL 主机位置：IPv6 必须加方括号，否则会被当作 port 分隔符截断。"""
+    host = str(server or "").strip()
+    if host.startswith("[") and host.endswith("]"):
+        return host
+    if ":" in host:
+        return f"[{host}]"
+    return host
+
+
+def _enc(value: Any) -> str:
+    """URI 组件编码：保留字符和 `/` 全部转义，避免密码/路径截断 URL。"""
+    return quote(str(value if value is not None else ""), safe="")
+
+
+def _encode_query(params: list[tuple[str, str]]) -> str:
+    return "&".join(f"{key}={_enc(value)}" for key, value in params)
+
+
+def _transport_uri_params(tp: dict[str, Any]) -> list[tuple[str, str]]:
+    tp_type = tp.get("type")
+    if not tp_type:
+        return []
+    params: list[tuple[str, str]] = [("type", str(tp_type))]
+    headers = tp.get("headers", {}) or {}
+    host_header = headers.get("Host") or headers.get("host") or headers.get("HOST") or ""
+    if tp_type == "ws":
+        params.append(("path", str(tp.get("path", "/"))))
+        if host_header:
+            params.append(("host", str(host_header)))
+    elif tp_type == "grpc":
+        params.append(("serviceName", str(tp.get("service_name", ""))))
+    elif tp_type in ("http", "h2"):
+        params.append(("path", str(tp.get("path", "/"))))
+        hosts = tp.get("host", [])
+        host = ", ".join(str(h) for h in hosts) if isinstance(hosts, list) else str(hosts or "")
+        if host:
+            params.append(("host", host))
+    elif tp_type == "httpupgrade":
+        params.append(("path", str(tp.get("path", "/"))))
+        if host_header:
+            params.append(("host", str(host_header)))
+    return params
+
+
 def node_to_url(n: Node) -> str:
     t = n.type
     r = n.raw
+    host = _url_host(n.server)
 
     if t == "vmess":
         cfg = {
@@ -148,7 +211,7 @@ def node_to_url(n: Node) -> str:
         if r.get("tls", {}).get("enabled"):
             cfg["tls"] = "tls"
             cfg["sni"] = r["tls"].get("server_name", "")
-        tp = r.get("transport", {})
+        tp = r.get("transport", {}) or {}
         if tp.get("type") == "ws":
             cfg["net"] = "ws"
             cfg["path"] = tp.get("path", "/")
@@ -156,124 +219,127 @@ def node_to_url(n: Node) -> str:
         elif tp.get("type") == "grpc":
             cfg["net"] = "grpc"
             cfg["path"] = tp.get("service_name", "")
-        elif tp.get("type") == "http":
+        elif tp.get("type") in ("http", "h2"):
             cfg["net"] = "h2"
             cfg["path"] = tp.get("path", "/")
-            cfg["host"] = ", ".join(tp.get("host", []))
-        body = base64.b64encode(json.dumps(cfg, separators=(",", ":")).encode()).decode()
+            hosts = tp.get("host", [])
+            cfg["host"] = ", ".join(hosts) if isinstance(hosts, list) else str(hosts or "")
+        body = base64.b64encode(json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).encode()).decode()
         return f"vmess://{body}"
 
     if t == "vless":
-        params: list[str] = []
-        tls = r.get("tls", {})
+        params: list[tuple[str, str]] = []
+        tls = r.get("tls", {}) or {}
         if tls.get("enabled"):
-            if tls.get("reality"):
-                params.append("security=reality")
-                params.append(f"pbk={tls['reality'].get('public_key','')}")
-                if tls["reality"].get("short_id"):
-                    params.append(f"sid={tls['reality']['short_id']}")
+            reality = tls.get("reality") or {}
+            if reality.get("public_key") or reality.get("enabled"):
+                params.append(("security", "reality"))
+                params.append(("pbk", str(reality.get("public_key", ""))))
+                if reality.get("short_id"):
+                    params.append(("sid", str(reality["short_id"])))
             else:
-                params.append("security=tls")
+                params.append(("security", "tls"))
             fp = (tls.get("utls") or {}).get("fingerprint")
             if fp:
-                params.append(f"fp={fp}")
-            params.append(f"sni={tls.get('server_name','')}")
+                params.append(("fp", str(fp)))
+            params.append(("sni", str(tls.get("server_name", ""))))
+            if tls.get("insecure"):
+                params.append(("allowInsecure", "1"))
         if r.get("flow"):
-            params.append(f"flow={r['flow']}")
-        tp = r.get("transport", {})
+            params.append(("flow", str(r["flow"])))
+        tp = r.get("transport", {}) or {}
         if tp.get("type"):
-            params.append(f"type={tp['type']}")
-            if tp["type"] == "ws":
-                params.append(f"path={quote(tp.get('path','/'))}")
-                host = (tp.get("headers", {}) or {}).get("Host", "")
-                if host:
-                    params.append(f"host={host}")
-            elif tp["type"] == "grpc":
-                params.append(f"serviceName={tp.get('service_name','')}")
-            elif tp["type"] == "http":
-                params.append(f"path={quote(tp.get('path','/'))}")
-                host = ", ".join(tp.get("host", []))
-                if host:
-                    params.append(f"host={host}")
+            params.extend(_transport_uri_params(tp))
         else:
-            params.append("type=tcp")
-        qs = "&".join(params)
-        return f"vless://{r.get('uuid','')}@{n.server}:{n.server_port}?{qs}#{quote(n.tag)}"
+            params.append(("type", "tcp"))
+        return f"vless://{_enc(r.get('uuid', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "trojan":
-        params = [f"sni={r.get('tls',{}).get('server_name', n.server)}"]
-        tp = r.get("transport", {})
-        if tp.get("type") == "ws":
-            params.append("type=ws")
-            params.append(f"path={quote(tp.get('path','/'))}")
-        elif tp.get("type") == "grpc":
-            params.append("type=grpc")
-            params.append(f"serviceName={tp.get('service_name','')}")
-        elif tp.get("type") == "http":
-            params.append("type=http")
-            params.append(f"path={quote(tp.get('path','/'))}")
-            host = ", ".join(tp.get("host", []))
-            if host:
-                params.append(f"host={host}")
-        qs = "&".join(params)
-        return f"trojan://{r.get('password','')}@{n.server}:{n.server_port}?{qs}#{quote(n.tag)}"
+        tls = r.get("tls", {}) or {}
+        params = [("sni", str(tls.get("server_name", n.server)))]
+        tp = r.get("transport", {}) or {}
+        if tp.get("type"):
+            params.extend(_transport_uri_params(tp))
+        if tls.get("insecure"):
+            params.append(("allowInsecure", "1"))
+        return f"trojan://{_enc(r.get('password', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "shadowsocks":
-        userinfo = f"{r.get('method','')}:{r.get('password','')}"
+        userinfo = f"{r.get('method', '')}:{r.get('password', '')}"
         b64 = base64.urlsafe_b64encode(userinfo.encode()).decode().rstrip("=")
-        url = f"ss://{b64}@{n.server}:{n.server_port}"
+        url = f"ss://{b64}@{host}:{n.server_port}"
         if r.get("plugin"):
             opts = r["plugin"]
             if r.get("plugin_opts"):
                 opts = f"{opts};{r['plugin_opts']}"
-            url += f"?plugin={quote(opts)}"
-        return f"{url}#{quote(n.tag)}"
+            url += f"?plugin={_enc(opts)}"
+        return f"{url}#{_enc(n.tag)}"
 
     if t == "shadowsocksr":
         password_b64 = _std_b64_no_pad(r.get("password", ""))
-        head = f"{n.server}:{n.server_port}:{r.get('protocol','origin')}:{r.get('method','')}:{r.get('obfs','plain')}:{password_b64}"
-        params = [f"remarks={_std_b64_no_pad(n.tag)}"]
+        head = f"{host}:{n.server_port}:{r.get('protocol', 'origin')}:{r.get('method', '')}:{r.get('obfs', 'plain')}:{password_b64}"
+        ssr_params = [f"remarks={_std_b64_no_pad(n.tag)}"]
         if r.get("obfs_param"):
-            params.append(f"obfsparam={_std_b64_no_pad(r['obfs_param'])}")
+            ssr_params.append(f"obfsparam={_std_b64_no_pad(r['obfs_param'])}")
         if r.get("protocol_param"):
-            params.append(f"protoparam={_std_b64_no_pad(r['protocol_param'])}")
-        full = f"{head}/?{'&'.join(params)}"
+            ssr_params.append(f"protoparam={_std_b64_no_pad(r['protocol_param'])}")
+        full = f"{head}/?{'&'.join(ssr_params)}"
         return "ssr://" + _std_b64_no_pad(full)
 
     if t == "hysteria2":
-        sni = r.get("tls", {}).get("server_name", n.server)
-        url = f"hysteria2://{quote(r.get('password',''))}@{n.server}:{n.server_port}?sni={sni}&insecure=1"
+        tls = r.get("tls", {}) or {}
+        params = [("sni", str(tls.get("server_name", n.server)))]
+        if tls.get("insecure"):
+            params.append(("insecure", "1"))
         if r.get("obfs"):
-            url += f"&obfs={r['obfs'].get('type','')}&obfs-password={quote(r['obfs'].get('password',''))}"
-        return f"{url}#{quote(n.tag)}"
+            params.append(("obfs", str(r["obfs"].get("type", ""))))
+            params.append(("obfs-password", str(r["obfs"].get("password", ""))))
+        return f"hysteria2://{_enc(r.get('password', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "hysteria":
-        sni = r.get("tls", {}).get("server_name", n.server)
-        url = f"hysteria://{n.server}:{n.server_port}?auth={quote(r.get('auth_str',''))}&peer={sni}&upmbps={r.get('up_mbps',10)}&downmbps={r.get('down_mbps',50)}&insecure=1"
-        return f"{url}#{quote(n.tag)}"
+        tls = r.get("tls", {}) or {}
+        params = [
+            ("auth", str(r.get("auth_str", ""))),
+            ("peer", str(tls.get("server_name", n.server))),
+            ("upmbps", str(r.get("up_mbps", 10))),
+            ("downmbps", str(r.get("down_mbps", 50))),
+        ]
+        if tls.get("insecure"):
+            params.append(("insecure", "1"))
+        return f"hysteria://{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "tuic":
-        sni = r.get("tls", {}).get("server_name", n.server)
-        alpn = ",".join(r.get("tls", {}).get("alpn", ["h3"]))
-        url = f"tuic://{r.get('uuid','')}:{quote(r.get('password',''))}@{n.server}:{n.server_port}?sni={sni}&alpn={alpn}&congestion_control={r.get('congestion_control','bbr')}"
-        return f"{url}#{quote(n.tag)}"
+        tls = r.get("tls", {}) or {}
+        params = [
+            ("sni", str(tls.get("server_name", n.server))),
+            ("alpn", ",".join(tls.get("alpn", ["h3"]))),
+            ("congestion_control", str(r.get("congestion_control", "bbr"))),
+        ]
+        if tls.get("insecure"):
+            params.append(("insecure", "1"))
+        return f"tuic://{_enc(r.get('uuid', ''))}:{_enc(r.get('password', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "anytls":
-        sni = r.get("tls", {}).get("server_name", n.server)
-        return f"anytls://{quote(r.get('password',''))}@{n.server}:{n.server_port}?sni={sni}#{quote(n.tag)}"
+        tls = r.get("tls", {}) or {}
+        params = [("sni", str(tls.get("server_name", n.server)))]
+        if tls.get("insecure"):
+            params.append(("insecure", "1"))
+        return f"anytls://{_enc(r.get('password', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "socks":
         userinfo = ""
         if r.get("username"):
-            userinfo = f"{quote(r['username'])}:{quote(r.get('password',''))}@"
-        return f"socks5://{userinfo}{n.server}:{n.server_port}#{quote(n.tag)}"
+            userinfo = f"{_enc(r['username'])}:{_enc(r.get('password', ''))}@"
+        return f"socks5://{userinfo}{host}:{n.server_port}#{_enc(n.tag)}"
 
     if t == "http":
         userinfo = ""
         if r.get("username"):
-            userinfo = f"{quote(r['username'])}:{quote(r.get('password',''))}@"
-        scheme = "https" if r.get("tls", {}).get("enabled") else "http"
-        return f"{scheme}://{userinfo}{n.server}:{n.server_port}#{quote(n.tag)}"
+            userinfo = f"{_enc(r['username'])}:{_enc(r.get('password', ''))}@"
+        tls = r.get("tls", {}) or {}
+        scheme = "https" if tls.get("enabled") else "http"
+        qs = "?allowInsecure=1" if tls.get("enabled") and tls.get("insecure") else ""
+        return f"{scheme}://{userinfo}{host}:{n.server_port}{qs}#{_enc(n.tag)}"
 
     return ""
 
@@ -312,9 +378,11 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
                  "alterId": r.get("alter_id", 0), "cipher": r.get("security", "auto"),
                  "udp": True}
         if r.get("tls", {}).get("enabled"):
+            r_tls = r["tls"]
             proxy["tls"] = True
-            proxy["servername"] = r["tls"].get("server_name", "")
-            proxy["skip-cert-verify"] = True
+            proxy["servername"] = r_tls.get("server_name", "")
+            if r_tls.get("insecure"):
+                proxy["skip-cert-verify"] = True
         tp = r.get("transport", {})
         if tp.get("type") == "ws":
             proxy["network"] = "ws"
@@ -335,7 +403,8 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
         if tls.get("enabled"):
             proxy["tls"] = True
             proxy["servername"] = tls.get("server_name", "")
-            proxy["skip-cert-verify"] = True
+            if tls.get("insecure"):
+                proxy["skip-cert-verify"] = True
             mlkem = bool(tls.get("reality")) and _clash_reality_mlkem_enabled()
             if tls.get("reality"):
                 proxy["reality-opts"] = {
@@ -364,9 +433,11 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
         return proxy
 
     if t == "trojan":
+        r_tls = r.get("tls", {}) or {}
         proxy = {**base, "type": "trojan", "password": r.get("password", ""),
-                 "sni": r.get("tls", {}).get("server_name", n.server),
-                 "skip-cert-verify": True, "udp": True}
+                 "sni": r_tls.get("server_name", n.server), "udp": True}
+        if r_tls.get("insecure"):
+            proxy["skip-cert-verify"] = True
         tp = r.get("transport", {})
         if tp.get("type") == "ws":
             proxy["network"] = "ws"
@@ -390,31 +461,44 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
                 "obfs-param": r.get("obfs_param", ""), "protocol-param": r.get("protocol_param", "")}
 
     if t == "hysteria2":
+        r_tls = r.get("tls", {}) or {}
         proxy = {**base, "type": "hysteria2", "password": r.get("password", ""),
-                 "sni": r.get("tls", {}).get("server_name", n.server),
-                 "skip-cert-verify": True}
+                 "sni": r_tls.get("server_name", n.server)}
+        if r_tls.get("insecure"):
+            proxy["skip-cert-verify"] = True
         if r.get("obfs"):
             proxy["obfs"] = r["obfs"].get("type", "")
             proxy["obfs-password"] = r["obfs"].get("password", "")
         return proxy
 
     if t == "hysteria":
-        return {**base, "type": "hysteria", "auth-str": r.get("auth_str", ""),
+        r_tls = r.get("tls", {}) or {}
+        proxy = {**base, "type": "hysteria", "auth-str": r.get("auth_str", ""),
                 "up": f"{r.get('up_mbps',10)} Mbps", "down": f"{r.get('down_mbps',50)} Mbps",
-                "sni": r.get("tls", {}).get("server_name", n.server), "skip-cert-verify": True}
+                "sni": r_tls.get("server_name", n.server)}
+        if r_tls.get("insecure"):
+            proxy["skip-cert-verify"] = True
+        return proxy
 
     if t == "tuic":
-        return {**base, "type": "tuic", "uuid": r.get("uuid", ""),
+        r_tls = r.get("tls", {}) or {}
+        proxy = {**base, "type": "tuic", "uuid": r.get("uuid", ""),
                 "password": r.get("password", ""),
-                "sni": r.get("tls", {}).get("server_name", n.server),
+                "sni": r_tls.get("server_name", n.server),
                 "congestion-controller": r.get("congestion_control", "bbr"),
-                "alpn": r.get("tls", {}).get("alpn", ["h3"]),
-                "skip-cert-verify": True, "udp-relay-mode": "native"}
+                "alpn": r_tls.get("alpn", ["h3"]),
+                "udp-relay-mode": "native"}
+        if r_tls.get("insecure"):
+            proxy["skip-cert-verify"] = True
+        return proxy
 
     if t == "anytls":
-        return {**base, "type": "anytls", "password": r.get("password", ""),
-                "sni": r.get("tls", {}).get("server_name", n.server),
-                "skip-cert-verify": True}
+        r_tls = r.get("tls", {}) or {}
+        proxy = {**base, "type": "anytls", "password": r.get("password", ""),
+                "sni": r_tls.get("server_name", n.server)}
+        if r_tls.get("insecure"):
+            proxy["skip-cert-verify"] = True
+        return proxy
 
     if t == "socks":
         proxy = {**base, "type": "socks5", "udp": True}
@@ -430,10 +514,40 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
             proxy["password"] = r.get("password", "")
         if r.get("tls", {}).get("enabled"):
             proxy["tls"] = True
-            proxy["skip-cert-verify"] = True
+            if r["tls"].get("insecure"):
+                proxy["skip-cert-verify"] = True
         return proxy
 
     return None
+
+
+# ============================================================
+# sing-box outbound（仅输出 sing-box 支持的协议）
+# ============================================================
+
+_SINGBOX_OUTBOUND_TYPES = frozenset({
+    "vmess", "vless", "trojan", "shadowsocks", "hysteria",
+    "hysteria2", "tuic", "anytls", "socks", "http",
+})
+
+
+def node_to_singbox(n: Node) -> dict[str, Any] | None:
+    """把内部 Node 转成 sing-box outbound；sing-box 不支持的协议返回 None。"""
+    if n.type not in _SINGBOX_OUTBOUND_TYPES:
+        return None
+    ob = n.to_singbox()
+    if n.type == "vless":
+        flow = ob.get("flow")
+        if isinstance(flow, str) and flow.startswith("xtls-rprx-vision") and flow != "xtls-rprx-vision":
+            ob["flow"] = "xtls-rprx-vision"
+        elif flow and flow != "xtls-rprx-vision":
+            ob.pop("flow", None)
+        tls = ob.get("tls")
+        if isinstance(tls, dict) and isinstance(tls.get("reality"), dict):
+            utls = tls.get("utls")
+            if not isinstance(utls, dict) or not utls.get("fingerprint"):
+                tls["utls"] = {"enabled": True, "fingerprint": "chrome"}
+    return ob
 
 
 # ============================================================
@@ -535,41 +649,49 @@ def write_outputs(
         ],
     }
     atomic_write(f"{output_dir}/{prefix}.yaml",
-                 yaml.dump(clash, allow_unicode=True, sort_keys=False))
+                 yaml.dump(clash, Dumper=_ClashDumper, allow_unicode=True, sort_keys=False))
 
-    # 4) sing-box JSON (Karing 直接导入) — 带 DNS + 分流规则
-    outbounds_list = [n.tag for n in nodes] or ["direct"]
+    # 4) sing-box JSON (Karing 直接导入) — sing-box 1.14 新格式
+    node_outbounds: list[dict[str, Any]] = []
+    sb_nodes: list[Node] = []
+    for n in nodes:
+        ob = node_to_singbox(n)
+        if ob is not None:
+            node_outbounds.append(ob)
+            sb_nodes.append(n)
+    outbounds_list = [n.tag for n in sb_nodes] or ["direct"]
 
     # sing-box 按地区分组
     sb_region_groups: dict[str, list[str]] = {}
-    for n in nodes:
+    for n in sb_nodes:
         region = _extract_region(n.tag, n.server, flag_map)
         sb_region_groups.setdefault(region, []).append(n.tag)
 
     sb_valid_regions = {k: v for k, v in sb_region_groups.items() if len(v) >= 2}
 
-    sb_outbounds = [
-        {"type": "selector", "tag": "proxy",
-         "outbounds": ["♻️ Auto"] + sorted(sb_valid_regions.keys()) + outbounds_list,
-         "default": outbounds_list[0] if outbounds_list else "direct"},
-        {"type": "url-test", "tag": "♻️ Auto",
-         "outbounds": outbounds_list or ["direct"],
-         "url": "https://www.gstatic.com/generate_204", "interval": 600},
+    sb_outbounds: list[dict[str, Any]] = [
+        {
+            "type": "selector",
+            "tag": "proxy",
+            "outbounds": ["♻️ Auto"] + sorted(sb_valid_regions.keys()) + outbounds_list,
+            "default": outbounds_list[0] if sb_nodes else "direct",
+        },
+        {
+            "type": "urltest",
+            "tag": "♻️ Auto",
+            "outbounds": outbounds_list,
+            "url": "https://www.gstatic.com/generate_204",
+            "interval": "600s",
+        },
     ]
-    for region_name in sorted(sb_region_groups.keys()):
-        region_tags = sb_region_groups[region_name]
-        if len(region_tags) >= 2:
-            sb_outbounds.append({
-                "type": "url-test", "tag": region_name,
-                "outbounds": region_tags,
-                "url": "https://www.gstatic.com/generate_204", "interval": 600,
-            })
-
-    # 节点 outbound（tag 限长）
-    node_outbounds = []
-    for n in nodes:
-        ob = n.to_singbox()
-        node_outbounds.append(ob)
+    for region_name in sorted(sb_valid_regions.keys()):
+        sb_outbounds.append({
+            "type": "urltest",
+            "tag": region_name,
+            "outbounds": sb_valid_regions[region_name],
+            "url": "https://www.gstatic.com/generate_204",
+            "interval": "600s",
+        })
 
     sb_outbounds.extend(node_outbounds)
     sb_outbounds.append({"type": "direct", "tag": "direct"})
@@ -578,11 +700,11 @@ def write_outputs(
         "log": {"level": "info"},
         "dns": {
             "servers": [
-                {"tag": "dns-proxy", "address": "https://1.1.1.1/dns-query", "detour": "proxy"},
-                {"tag": "dns-direct", "address": "https://223.5.5.5/dns-query", "detour": "direct"},
+                {"type": "https", "tag": "dns-proxy", "server": "1.1.1.1", "detour": "proxy"},
+                {"type": "https", "tag": "dns-direct", "server": "223.5.5.5", "detour": "direct"},
             ],
             "rules": [
-                {"outbound": "any", "server": "dns-direct"},
+                {"action": "route", "server": "dns-direct"},
             ],
             "strategy": "prefer_ipv4",
         },
@@ -592,7 +714,6 @@ def write_outputs(
         "outbounds": sb_outbounds,
         "route": {
             "rules": [
-                {"protocol": "dns", "outbound": "dns-proxy"},
                 {"rule_set": "geosite-cn", "outbound": "direct"},
                 {"rule_set": "geoip-cn", "outbound": "direct"},
                 {"rule_set": "geosite-geolocation-!cn", "outbound": "proxy"},
@@ -604,6 +725,7 @@ def write_outputs(
             ],
             "final": "proxy",
             "auto_detect_interface": True,
+            "default_domain_resolver": {"server": "dns-direct"},
         },
     }
     # 大文件(>1000节点)用紧凑格式减小体积, 小文件保留可读性

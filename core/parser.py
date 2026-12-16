@@ -91,6 +91,177 @@ class ParseError(Exception):
 
 
 # ============================================================
+# 边界校验：只接受客户端可加载的协议参数
+# ============================================================
+
+VMESS_SECURITY_METHODS = frozenset({"auto", "none", "zero", "aes-128-gcm", "chacha20-poly1305"})
+VLESS_FLOW_ALIASES = {
+    "xtls-rprx-vision": "xtls-rprx-vision",
+    # mihomo 支持但 sing-box 只认 xtls-rprx-vision，统一收窄到两者都接受的取值
+    "xtls-rprx-vision-udp443": "xtls-rprx-vision",
+}
+SS_METHODS = frozenset({
+    "aes-128-gcm", "aes-192-gcm", "aes-256-gcm",
+    "aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
+    "aes-128-ctr", "aes-192-ctr", "aes-256-ctr",
+    "rc4-md5", "chacha20-ietf", "chacha20-ietf-poly1305",
+    "xchacha20", "xchacha20-ietf-poly1305",
+    "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305",
+    "none",
+})
+_SS_2022_KEY_BYTES = {
+    "2022-blake3-aes-128-gcm": 16,
+    "2022-blake3-aes-256-gcm": 32,
+    "2022-blake3-chacha20-poly1305": 32,
+}
+DEFAULT_REALITY_FINGERPRINT = "chrome"
+VALID_UTLS_FINGERPRINTS = frozenset({
+    "chrome", "firefox", "edge", "safari", "360", "qq",
+    "ios", "android", "random", "randomized",
+})
+
+
+def _query_true(query: dict[str, list[str]], *keys: str) -> bool:
+    for key in keys:
+        values = query.get(key)
+        if values and str(values[0]).strip().lower() in ("1", "true", "yes", "on"):
+            return True
+    return False
+
+
+def _valid_2022_key(method: str, password: str) -> bool:
+    need = _SS_2022_KEY_BYTES[method]
+    for part in password.split(":"):
+        try:
+            if len(base64.b64decode(part, validate=True)) != need:
+                return False
+        except Exception:
+            return False
+    return True
+
+
+def _valid_reality_public_key(value: Any) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        padded = value.replace("-", "+").replace("_", "/") + "=" * ((-len(value)) % 4)
+        return len(base64.b64decode(padded, validate=True)) == 32
+    except Exception:
+        return False
+
+
+def _valid_reality_short_id(value: Any) -> bool:
+    if value in (None, ""):
+        return True
+    return (
+        isinstance(value, str)
+        and len(value) <= 16
+        and len(value) % 2 == 0
+        and re.fullmatch(r"[0-9a-fA-F]+", value) is not None
+    )
+
+
+def _normalize_node(node: Node) -> Node:
+    raw = node.raw
+    if node.type == "vless":
+        flow = raw.get("flow")
+        if isinstance(flow, str) and flow in VLESS_FLOW_ALIASES:
+            raw["flow"] = VLESS_FLOW_ALIASES[flow]
+        tls = raw.get("tls")
+        if isinstance(tls, dict):
+            is_reality = isinstance(tls.get("reality"), dict)
+            utls = tls.get("utls")
+            fp = utls.get("fingerprint") if isinstance(utls, dict) else None
+            if fp and fp not in VALID_UTLS_FINGERPRINTS:
+                # mihomo 的 unsafe / 未知指纹 sing-box 不认：普通 TLS 去掉 uTLS，REALITY 回落 chrome
+                if is_reality:
+                    tls["utls"] = {"enabled": True, "fingerprint": DEFAULT_REALITY_FINGERPRINT}
+                else:
+                    tls.pop("utls", None)
+            elif is_reality and not fp:
+                # sing-box 的 REALITY 客户端强制要求 uTLS，缺省对齐 Clash 侧固定使用的 chrome
+                tls["utls"] = {"enabled": True, "fingerprint": DEFAULT_REALITY_FINGERPRINT}
+    return node
+
+
+def is_valid_node(node: Node | None) -> bool:
+    """节点能否被 mihomo 与 sing-box 加载；解析边界用它过滤非法参数。"""
+    if not isinstance(node, Node):
+        return False
+    if not isinstance(node.server, str) or not node.server.strip():
+        return False
+    port = node.server_port
+    if not isinstance(port, int) or isinstance(port, bool) or not (1 <= port <= 65535):
+        return False
+    raw = node.raw
+    if not isinstance(raw, dict):
+        return False
+    t = node.type
+    if t == "vmess":
+        security = raw.get("security", "auto")
+        return (
+            isinstance(raw.get("uuid"), str)
+            and bool(raw["uuid"].strip())
+            and isinstance(security, str)
+            and security in VMESS_SECURITY_METHODS
+        )
+    if t == "vless":
+        flow = raw.get("flow")
+        if not (isinstance(raw.get("uuid"), str) and bool(raw["uuid"].strip())):
+            return False
+        if flow is not None and not (isinstance(flow, str) and flow in VLESS_FLOW_ALIASES):
+            return False
+        tls = raw.get("tls")
+        if isinstance(tls, dict) and isinstance(tls.get("reality"), dict):
+            reality = tls["reality"]
+            if not _valid_reality_public_key(reality.get("public_key")):
+                return False
+            if not _valid_reality_short_id(reality.get("short_id")):
+                return False
+        return True
+    if t == "trojan":
+        return isinstance(raw.get("password"), str) and bool(raw["password"])
+    if t == "shadowsocks":
+        method = raw.get("method")
+        password = raw.get("password")
+        if not isinstance(method, str) or method not in SS_METHODS:
+            return False
+        if not isinstance(password, str):
+            return False
+        if method in _SS_2022_KEY_BYTES:
+            return _valid_2022_key(method, password)
+        return True
+    if t == "hysteria2":
+        if not isinstance(raw.get("password"), str):
+            return False
+        obfs = raw.get("obfs")
+        if obfs:
+            if not isinstance(obfs, dict):
+                return False
+            password = obfs.get("password")
+            return isinstance(password, str) and bool(password)
+        return isinstance(raw.get("tls"), dict) and bool(raw["tls"].get("enabled"))
+    if t == "hysteria":
+        return isinstance(raw.get("auth_str", ""), str)
+    if t == "tuic":
+        return (
+            isinstance(raw.get("uuid"), str)
+            and bool(raw["uuid"].strip())
+            and isinstance(raw.get("password"), str)
+        )
+    if t == "anytls":
+        return isinstance(raw.get("password"), str) and bool(raw["password"])
+    return t in ("socks", "http", "shadowsocksr")
+
+
+def _finalize_node(node: Node | None) -> Node | None:
+    if node is None:
+        return None
+    _normalize_node(node)
+    return node if is_valid_node(node) else None
+
+
+# ============================================================
 # URL 解析器（各协议）
 # ============================================================
 
@@ -125,7 +296,7 @@ def parse_vmess(url: str) -> Node | None:
         raw["tls"] = {
             "enabled": True,
             "server_name": v.get("sni") or v.get("host") or server,
-            "insecure": True,
+            "insecure": bool(v.get("allowInsecure") or v.get("insecure")),
         }
     net = v.get("net", "tcp")
     if net == "ws":
@@ -157,7 +328,7 @@ def parse_vless(url: str) -> Node | None:
         raw["flow"] = flow
 
     if sec in ("tls", "reality", "xtls"):
-        tls: dict[str, Any] = {"enabled": True, "server_name": sni, "insecure": True}
+        tls: dict[str, Any] = {"enabled": True, "server_name": sni, "insecure": _query_true(q, "allowInsecure", "insecure")}
         if sec == "reality":
             tls["reality"] = {
                 "enabled": True,
@@ -180,6 +351,13 @@ def parse_vless(url: str) -> Node | None:
         raw["transport"] = {"type": "grpc", "service_name": q.get("serviceName", [""])[0]}
     elif net == "http":
         raw["transport"] = {"type": "http", "host": [q.get("host", [p.hostname])[0]], "path": q.get("path", ["/"])[0]}
+    elif net == "httpupgrade":
+        host_val = q.get("host", [""])[0]
+        raw["transport"] = {
+            "type": "httpupgrade",
+            "path": q.get("path", ["/"])[0],
+            "headers": {"Host": host_val} if host_val else {},
+        }
 
     return Node("vless", _name(p) or f"vless-{p.hostname}", p.hostname, p.port, raw)
 
@@ -193,7 +371,7 @@ def parse_trojan(url: str) -> Node | None:
     sni = q.get("sni", [""])[0] or q.get("peer", [""])[0] or p.hostname
     raw: dict[str, Any] = {
         "password": unquote(p.username or ""),
-        "tls": {"enabled": True, "server_name": sni, "insecure": True},
+        "tls": {"enabled": True, "server_name": sni, "insecure": _query_true(q, "allowInsecure", "insecure")},
     }
     net = (q.get("type", ["tcp"])[0] or "tcp").lower()
     if net == "ws":
@@ -204,6 +382,15 @@ def parse_trojan(url: str) -> Node | None:
         }
     elif net == "grpc":
         raw["transport"] = {"type": "grpc", "service_name": q.get("serviceName", [""])[0]}
+    elif net == "http":
+        raw["transport"] = {"type": "http", "host": [q.get("host", [p.hostname])[0]], "path": q.get("path", ["/"])[0]}
+    elif net == "httpupgrade":
+        host_val = q.get("host", [""])[0]
+        raw["transport"] = {
+            "type": "httpupgrade",
+            "path": q.get("path", ["/"])[0],
+            "headers": {"Host": host_val} if host_val else {},
+        }
     return Node("trojan", _name(p) or f"trojan-{p.hostname}", p.hostname, p.port, raw)
 
 
@@ -265,10 +452,12 @@ def parse_ssr(url: str) -> Node | None:
     if "/?" not in decoded:
         return None
     head, query = decoded.split("/?", 1)
-    parts = head.split(":")
+    parts = head.rsplit(":", 5)
     if len(parts) != 6:
         return None
     host, port, protocol, method, obfs, password_b64 = parts
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
     password = b64decode(password_b64)
     q = parse_qs(query)
     name = b64decode(q.get("remarks", [""])[0]) if q.get("remarks") else ""
@@ -297,7 +486,7 @@ def parse_hysteria2(url: str) -> Node | None:
         "tls": {
             "enabled": True,
             "server_name": q.get("sni", [p.hostname])[0],
-            "insecure": str(q.get("insecure", ["1"])[0]).lower() in ("1", "true"),
+            "insecure": _query_true(q, "insecure", "allowInsecure"),
         },
     }
     if q.get("obfs", [""])[0]:
@@ -315,7 +504,11 @@ def parse_hysteria(url: str) -> Node | None:
         "auth_str": q.get("auth", [""])[0] or unquote(p.username or ""),
         "up_mbps": int(q.get("upmbps", ["10"])[0]),
         "down_mbps": int(q.get("downmbps", ["50"])[0]),
-        "tls": {"enabled": True, "server_name": q.get("peer", [p.hostname])[0], "insecure": True},
+        "tls": {
+            "enabled": True,
+            "server_name": q.get("peer", [p.hostname])[0],
+            "insecure": _query_true(q, "insecure", "allowInsecure"),
+        },
     }
     if q.get("obfs", [""])[0]:
         raw["obfs"] = q["obfs"][0]
@@ -340,7 +533,7 @@ def parse_tuic(url: str) -> Node | None:
             "enabled": True,
             "server_name": q.get("sni", [p.hostname])[0],
             "alpn": q.get("alpn", ["h3"])[0].split(","),
-            "insecure": True,
+            "insecure": _query_true(q, "insecure", "allowInsecure"),
         },
     }
     return Node("tuic", _name(p) or f"tuic-{p.hostname}", p.hostname, p.port, raw)
@@ -357,7 +550,7 @@ def parse_anytls(url: str) -> Node | None:
         "tls": {
             "enabled": True,
             "server_name": q.get("sni", [p.hostname])[0],
-            "insecure": True,
+            "insecure": _query_true(q, "insecure", "allowInsecure"),
         },
     }
     return Node("anytls", _name(p) or f"anytls-{p.hostname}", p.hostname, p.port, raw)
@@ -385,7 +578,11 @@ def parse_http(url: str) -> Node | None:
         raw["username"] = unquote(p.username)
         raw["password"] = unquote(p.password or "")
     if p.scheme == "https":
-        raw["tls"] = {"enabled": True, "server_name": p.hostname, "insecure": True}
+        raw["tls"] = {
+            "enabled": True,
+            "server_name": p.hostname,
+            "insecure": _query_true(parse_qs(p.query), "allowInsecure", "insecure"),
+        }
     return Node("http", _name(p) or f"http-{p.hostname}", p.hostname, p.port, raw)
 
 
@@ -393,8 +590,8 @@ def parse_http(url: str) -> Node | None:
 # Clash YAML 节点 → Node
 # ============================================================
 
-def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
-    """从 Clash YAML proxy dict 创建 Node"""
+def _parse_clash_proxy(p: dict[str, Any]) -> Node | None:
+    """从 Clash YAML proxy dict 创建 Node（未做边界校验）"""
     ptype = p.get("type", "").lower()
     server = p.get("server", "")
     port = int(p.get("port", 0) or 0)
@@ -412,7 +609,7 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
             raw["tls"] = {
                 "enabled": True,
                 "server_name": p.get("servername", server),
-                "insecure": p.get("skip-cert-verify", True),
+                "insecure": bool(p.get("skip-cert-verify", False)),
             }
         net = p.get("network", "tcp")
         if net == "ws":
@@ -425,6 +622,14 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
         elif net == "grpc":
             g = p.get("grpc-opts", {}) or {}
             raw["transport"] = {"type": "grpc", "service_name": g.get("grpc-service-name", "")}
+        elif net in ("h2", "http"):
+            h2 = p.get("h2-opts", {}) or {}
+            hosts = h2.get("host", [])
+            raw["transport"] = {
+                "type": "http",
+                "path": h2.get("path", "/"),
+                "host": hosts if isinstance(hosts, list) else [hosts],
+            }
         return Node("vmess", name, server, port, raw)
 
     if ptype == "vless":
@@ -435,7 +640,7 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
             tls = {
                 "enabled": True,
                 "server_name": p.get("servername", server),
-                "insecure": p.get("skip-cert-verify", True),
+                "insecure": bool(p.get("skip-cert-verify", False)),
             }
             r = p.get("reality-opts", {}) or {}
             if r:
@@ -444,6 +649,9 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
                     "public_key": r.get("public-key", ""),
                     "short_id": r.get("short-id", ""),
                 }
+            fp = p.get("client-fingerprint")
+            if fp:
+                tls["utls"] = {"enabled": True, "fingerprint": fp}
             raw["tls"] = tls
         net = p.get("network", "tcp")
         if net == "ws":
@@ -452,6 +660,14 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
         elif net == "grpc":
             g = p.get("grpc-opts", {}) or {}
             raw["transport"] = {"type": "grpc", "service_name": g.get("grpc-service-name", "")}
+        elif net in ("h2", "http"):
+            h2 = p.get("h2-opts", {}) or {}
+            hosts = h2.get("host", [])
+            raw["transport"] = {
+                "type": "http",
+                "path": h2.get("path", "/"),
+                "host": hosts if isinstance(hosts, list) else [hosts],
+            }
         return Node("vless", name, server, port, raw)
 
     if ptype == "trojan":
@@ -460,7 +676,7 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
             "tls": {
                 "enabled": True,
                 "server_name": p.get("sni", server),
-                "insecure": p.get("skip-cert-verify", True),
+                "insecure": bool(p.get("skip-cert-verify", False)),
             },
         }
         net = p.get("network", "tcp")
@@ -470,6 +686,14 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
         elif net == "grpc":
             g = p.get("grpc-opts", {}) or {}
             raw["transport"] = {"type": "grpc", "service_name": g.get("grpc-service-name", "")}
+        elif net in ("h2", "http"):
+            h2 = p.get("h2-opts", {}) or {}
+            hosts = h2.get("host", [])
+            raw["transport"] = {
+                "type": "http",
+                "path": h2.get("path", "/"),
+                "host": hosts if isinstance(hosts, list) else [hosts],
+            }
         return Node("trojan", name, server, port, raw)
 
     if ptype in ("ss", "shadowsocks"):
@@ -492,7 +716,11 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
     if ptype == "hysteria2":
         raw = {
             "password": p.get("password", "") or p.get("auth", ""),
-            "tls": {"enabled": True, "server_name": p.get("sni", server), "insecure": True},
+            "tls": {
+                "enabled": True,
+                "server_name": p.get("sni", server),
+                "insecure": bool(p.get("skip-cert-verify", False)),
+            },
         }
         if p.get("obfs"):
             raw["obfs"] = {"type": p["obfs"], "password": p.get("obfs-password", "")}
@@ -503,7 +731,11 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
             "auth_str": p.get("auth-str", "") or p.get("auth_str", ""),
             "up_mbps": int(p.get("up", "10").split()[0] if isinstance(p.get("up"), str) else p.get("up", 10)),
             "down_mbps": int(p.get("down", "50").split()[0] if isinstance(p.get("down"), str) else p.get("down", 50)),
-            "tls": {"enabled": True, "server_name": p.get("sni", server), "insecure": True},
+            "tls": {
+                "enabled": True,
+                "server_name": p.get("sni", server),
+                "insecure": bool(p.get("skip-cert-verify", False)),
+            },
         }
         return Node("hysteria", name, server, port, raw)
 
@@ -516,7 +748,7 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
                 "enabled": True,
                 "server_name": p.get("sni", server),
                 "alpn": p.get("alpn", ["h3"]),
-                "insecure": True,
+                "insecure": bool(p.get("skip-cert-verify", False)),
             },
         }
         return Node("tuic", name, server, port, raw)
@@ -524,7 +756,11 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
     if ptype == "anytls":
         raw = {
             "password": p.get("password", ""),
-            "tls": {"enabled": True, "server_name": p.get("sni", server), "insecure": True},
+            "tls": {
+                "enabled": True,
+                "server_name": p.get("sni", server),
+                "insecure": bool(p.get("skip-cert-verify", False)),
+            },
         }
         return Node("anytls", name, server, port, raw)
 
@@ -541,10 +777,19 @@ def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
             raw["username"] = p["username"]
             raw["password"] = p.get("password", "")
         if ptype == "https" or p.get("tls"):
-            raw["tls"] = {"enabled": True, "server_name": server, "insecure": True}
+            raw["tls"] = {
+                "enabled": True,
+                "server_name": server,
+                "insecure": bool(p.get("skip-cert-verify", False)),
+            }
         return Node("http", name, server, port, raw)
 
     return None
+
+
+def parse_clash_proxy(p: dict[str, Any]) -> Node | None:
+    """解析 Clash proxy 并在边界处过滤客户端无法加载的非法节点。"""
+    return _finalize_node(_parse_clash_proxy(p))
 
 
 # ============================================================
@@ -580,7 +825,11 @@ def parse_url(url: str, errors: list[str] | None = None) -> Node | None:
     if not parser:
         return None
     try:
-        return parser(url)
+        node = parser(url)
+        valid = _finalize_node(node)
+        if node is not None and valid is None and errors is not None:
+            errors.append(f"{scheme}: invalid node parameters")
+        return valid
     except Exception as exc:
         if errors is not None:
             errors.append(f"{scheme}: {type(exc).__name__}: {exc}")

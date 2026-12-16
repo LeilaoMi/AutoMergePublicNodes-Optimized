@@ -149,6 +149,7 @@
 
 <script type="module">
 import yaml from "https://esm.sh/js-yaml@4.1.0";
+import { buildBase64, buildBase64WithStats, buildSingboxExport } from "./exporter.js";
 
 // ============ 状态 ============
 let allProxies = [];      // 全量 clash proxies
@@ -434,130 +435,6 @@ function buildClashYaml() {
   return yaml.dump(doc, { lineWidth: -1 });
 }
 
-// clash proxy → URI(支持 ss/vmess/vless/trojan/hysteria2/tuic/socks5/http)
-function proxyToUri(p) {
-  const name = encodeURIComponent(p.name || "");
-  const server = p.server, port = p.port;
-  try {
-    switch (p.type) {
-      case "ss": {
-        // SIP002: ss://base64(method:password)@server:port#name
-        const cred = btoa(`${p.cipher}:${p.password}`);
-        return `ss://${cred}@${server}:${port}#${name}`;
-      }
-      case "vmess": {
-        const obj = {
-          v: "2", ps: p.name, add: server, port: String(port),
-          id: p.uuid, aid: String(p.alterId || 0),
-          net: p.network || "tcp", type: p.network ? (p.wsOpts ? "ws" : (p.grpcOpts ? "grpc" : "tcp")) : "tcp",
-          host: (p.wsOpts && p.wsOpts.headers && p.wsOpts.headers.Host) || (p.tls && p.servername) || "",
-          path: (p.wsOpts && p.wsOpts.path) || "",
-          tls: p.tls ? "tls" : "", sni: p.servername || "",
-        };
-        return `vmess://${btoa(JSON.stringify(obj))}`;
-      }
-      case "vless": {
-        const params = new URLSearchParams();
-        if (p.network === "ws") { params.set("type", "ws"); if (p.wsOpts) { params.set("host", p.wsOpts.headers?.Host || ""); params.set("path", p.wsOpts.path || ""); } }
-        if (p.network === "grpc") { params.set("type", "grpc"); params.set("serviceName", p.grpcOpts?.grpcServiceName || ""); }
-        if (p.tls) { params.set("security", "tls"); if (p.servername) params.set("sni", p.servername); }
-        if (p.flow) params.set("flow", p.flow);
-        return `vless://${p.uuid}@${server}:${port}?${params.toString()}#${name}`;
-      }
-      case "trojan": {
-        const params = new URLSearchParams();
-        if (p.network === "ws") { params.set("type", "ws"); if (p.wsOpts) { params.set("host", p.wsOpts.headers?.Host || ""); params.set("path", p.wsOpts.path || ""); } }
-        if (p.network === "grpc") { params.set("type", "grpc"); params.set("serviceName", p.grpcOpts?.grpcServiceName || ""); }
-        if (p.sni) params.set("sni", p.sni);
-        return `trojan://${p.password}@${server}:${port}?${params.toString()}#${name}`;
-      }
-      case "hysteria2": case "hysteria": {
-        const params = new URLSearchParams();
-        if (p.sni) params.set("sni", p.sni);
-        if (p.obfs) params.set("obfs", p.obfs);
-        if (p.obfsPassword) params.set("obfs-password", p.obfsPassword);
-        const auth = p.password || p.auth || "";
-        return `hysteria2://${auth}@${server}:${port}?${params.toString()}#${name}`;
-      }
-      case "tuic": {
-        const params = new URLSearchParams();
-        if (p.sni) params.set("sni", p.sni);
-        if (p.alpn) params.set("alpn", Array.isArray(p.alpn) ? p.alpn.join(",") : p.alpn);
-        const cc = p.congestionController || p["congestion-controller"] || "bbr";
-        params.set("congestion_control", cc);
-        return `tuic://${p.uuid}:${p.password}@${server}:${port}?${params.toString()}#${name}`;
-      }
-      case "socks5": case "socks": {
-        const auth = p.username ? `${p.username}:${p.password}@` : "";
-        return `socks5://${auth}${server}:${port}#${name}`;
-      }
-      case "http": {
-        const auth = p.username ? `${p.username}:${p.password}@` : "";
-        return `http://${auth}${server}:${port}#${name}`;
-      }
-      default: return null;
-    }
-  } catch (e) { return null; }
-}
-
-function buildBase64() {
-  const uris = filtered.map(proxyToUri).filter(Boolean);
-  return btoa(uris.join("\n"));
-}
-
-// clash proxy → sing-box outbound (支持 ss/vmess/vless/trojan/hysteria2/tuic/socks/http)
-function proxyToSingbox(p) {
-  const tag = p.name || `${p.type}-${p.server}`;
-  const base = { type: p.type, tag, server: p.server, server_port: p.port };
-  const tls = () => {
-    const t = { enabled: !!p.tls };
-    if (p.tls) {
-      if (p.servername || p.sni) t.server_name = p.servername || p.sni;
-    }
-    return t;
-  };
-  const transport = () => {
-    if (p.network === "ws" && p.wsOpts) {
-      return { type: "ws", path: p.wsOpts.path || "/", headers: { Host: p.wsOpts.headers?.Host || "" } };
-    }
-    if (p.network === "grpc" && p.grpcOpts) {
-      return { type: "grpc", service_name: p.grpcOpts.grpcServiceName || "" };
-    }
-    return null;
-  };
-  try {
-    switch (p.type) {
-      case "ss":
-        return { ...base, method: p.cipher, password: p.password };
-      case "vmess":
-        return { ...base, uuid: p.uuid, security: p.cipher || "auto", alter_id: p.alterId || 0, tls: tls(), ...(transport() ? { transport: transport() } : {}) };
-      case "vless":
-        return { ...base, uuid: p.uuid, ...(p.flow ? { flow: p.flow } : {}), tls: tls(), ...(transport() ? { transport: transport() } : {}) };
-      case "trojan":
-        return { ...base, password: p.password, tls: tls(), ...(transport() ? { transport: transport() } : {}) };
-      case "hysteria2":
-        return { ...base, password: p.password || p.auth || "", tls: tls() };
-      case "tuic":
-        return { ...base, uuid: p.uuid, password: p.password, tls: tls(), congestion_control: p.congestionController || p["congestion-controller"] || "bbr" };
-      case "socks5": case "socks":
-        return { ...base, ...(p.username ? { username: p.username, password: p.password } : {}) };
-      case "http":
-        return { ...base, ...(p.username ? { username: p.username, password: p.password } : {}) };
-      default:
-        return null;
-    }
-  } catch (e) { return null; }
-}
-
-function buildSingboxJson() {
-  const outbounds = filtered.map(proxyToSingbox).filter(Boolean);
-  outbounds.unshift({ type: "direct", tag: "direct" });
-  outbounds.unshift({ type: "block", tag: "block" });
-  const selectorTag = "🚀 节点选择";
-  outbounds.unshift({ type: "selector", tag: selectorTag, outbounds: filtered.map(p => p.name).filter(Boolean), default: filtered[0]?.name || "direct" });
-  return JSON.stringify({ log: { level: "info" }, outbounds, route: { final: selectorTag } }, null, 2);
-}
-
 function download(filename, content, mime) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -568,20 +445,21 @@ function download(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function genAndShow(clash, b64) {
-  $("genStat").innerHTML = `已生成: Clash <b>${clash.length}</b> 字节, Base64 <b>${b64.length}</b> 字节(${filtered.length} 节点)`;
+function genAndShow(clash, b64Stats) {
+  const skipped = b64Stats.skipped ? `，跳过 ${b64Stats.skipped} 个不支持节点` : "";
+  $("genStat").innerHTML = `已生成: Clash <b>${clash.length}</b> 字节, Base64 <b>${b64Stats.text.length}</b> 字节(${b64Stats.count} 节点${skipped})`;
 }
 
 $("btnClash").onclick = () => {
   if (!filtered.length) return;
   const clash = buildClashYaml();
   download(`subnet-${filtered.length}.yaml`, clash, "text/yaml");
-  genAndShow(clash, buildBase64());
+  genAndShow(clash, buildBase64WithStats(filtered));
 };
 $("btnBase64").onclick = () => {
   if (!filtered.length) return;
-  const b64 = buildBase64();
-  download(`subnet-${filtered.length}.txt`, b64, "text/plain");
+  const b64 = buildBase64WithStats(filtered);
+  download(`subnet-${filtered.length}.txt`, b64.text, "text/plain");
   genAndShow(buildClashYaml(), b64);
 };
 $("btnCopyClash").onclick = async () => {
@@ -591,14 +469,14 @@ $("btnCopyClash").onclick = async () => {
 };
 $("btnCopyBase64").onclick = async () => {
   if (!filtered.length) return;
-  await navigator.clipboard.writeText(buildBase64());
+  await navigator.clipboard.writeText(buildBase64(filtered));
   $("genStat").textContent = "Base64 订阅已复制到剪贴板";
 };
 
 // 复制订阅链接: 生成 data: URI 链接, 客户端可直接导入
 $("btnCopyLink").onclick = async () => {
   if (!filtered.length) return;
-  const link = `data:text/plain;base64,${buildBase64()}`;
+  const link = `data:text/plain;base64,${buildBase64(filtered)}`;
   await navigator.clipboard.writeText(link);
   $("genStat").textContent = `data: 链接已复制(含 ${filtered.length} 节点，仅少数客户端支持)`;
 };
@@ -606,9 +484,10 @@ $("btnCopyLink").onclick = async () => {
 // sing-box JSON 导出
 $("btnSingbox").onclick = () => {
   if (!filtered.length) return;
-  const json = buildSingboxJson();
-  download(`subnet-${filtered.length}.json`, json, "application/json");
-  $("genStat").innerHTML = `已生成 sing-box JSON: <b>${json.length}</b> 字节(${filtered.length} 节点)`;
+  const exported = buildSingboxExport(filtered);
+  download(`subnet-${filtered.length}.json`, exported.json, "application/json");
+  const skipped = exported.skipped ? `，跳过 ${exported.skipped} 个不支持节点` : "";
+  $("genStat").innerHTML = `已生成 sing-box JSON: <b>${exported.json.length}</b> 字节(${exported.exported} 节点${skipped})`;
 };
 
 </script>

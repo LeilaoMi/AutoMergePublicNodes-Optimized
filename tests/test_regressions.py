@@ -68,11 +68,11 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(len(nodes), 1)
         proxy = node_to_clash(nodes[0])
         self.assertTrue(proxy["reality-opts"]["support-x25519mlkem768"])
-        self.assertEqual(proxy["reality-opts"]["public-key"], "abc")
+        self.assertEqual(proxy["reality-opts"]["public-key"], "Nc7wIydanjj4LtDZvMI6UKR5Tbt1Tl2RmCTPFVbR3EA")
 
     @patch.dict(os.environ, {"CLASH_REALITY_MLKEM": "1"})
     def test_vless_reality_clash_forces_chrome_fingerprint(self):
-        base = "vless://11111111-1111-1111-1111-111111111111@example.com:443?security=reality&pbk=abc&sid=123&sni=example.com&type=tcp"
+        base = "vless://11111111-1111-1111-1111-111111111111@example.com:443?security=reality&pbk=Nc7wIydanjj4LtDZvMI6UKR5Tbt1Tl2RmCTPFVbR3EA&sid=abcd&sni=example.com&type=tcp"
         for fp in ("firefox", "safari", "ios", "qq", "random", "chrome", ""):
             with self.subTest(fp=fp):
                 url = base + (f"&fp={fp}" if fp else "") + "#r"
@@ -87,13 +87,13 @@ class RegressionTests(unittest.TestCase):
         self.assertNotIn("reality-opts", proxy)
 
     def test_vless_reality_clash_mlkem_can_be_disabled(self):
-        url = "vless://11111111-1111-1111-1111-111111111111@example.com:443?security=reality&pbk=abc&sid=123&sni=example.com&fp=firefox&type=tcp#r"
+        url = "vless://11111111-1111-1111-1111-111111111111@example.com:443?security=reality&pbk=Nc7wIydanjj4LtDZvMI6UKR5Tbt1Tl2RmCTPFVbR3EA&sid=abcd&sni=example.com&fp=firefox&type=tcp#r"
         for val in ("0", "false", "OFF"):
             with self.subTest(val=val), patch.dict(os.environ, {"CLASH_REALITY_MLKEM": val}):
                 proxy = node_to_clash(parse_content(url)[0])
                 self.assertNotIn("support-x25519mlkem768", proxy["reality-opts"])
                 self.assertEqual(proxy["client-fingerprint"], "firefox")
-                self.assertEqual(proxy["reality-opts"]["public-key"], "abc")
+                self.assertEqual(proxy["reality-opts"]["public-key"], "Nc7wIydanjj4LtDZvMI6UKR5Tbt1Tl2RmCTPFVbR3EA")
 
     def test_write_outputs_does_not_mutate_or_duplicate_clamped_tags(self):
         n1 = Node("vless", "A" * 48 + "X", "s1.example", 443, {"uuid": "u1"})
