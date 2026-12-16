@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 import yaml
 
-from core.parser import Node
+from core.parser import Node, header_host, parse_content
 
 
 class _ClashDumper(yaml.SafeDumper):
@@ -161,29 +161,39 @@ def _encode_query(params: list[tuple[str, str]]) -> str:
     return "&".join(f"{key}={_enc(value)}" for key, value in params)
 
 
+def _transport_host(tp: dict[str, Any]) -> str:
+    host = tp.get("host")
+    if isinstance(host, list):
+        return ",".join(str(h) for h in host if h not in (None, ""))
+    if host:
+        return str(host)
+    return header_host(tp.get("headers"))
+
+
 def _transport_uri_params(tp: dict[str, Any]) -> list[tuple[str, str]]:
     tp_type = tp.get("type")
     if not tp_type:
         return []
-    params: list[tuple[str, str]] = [("type", str(tp_type))]
-    headers = tp.get("headers", {}) or {}
-    host_header = headers.get("Host") or headers.get("host") or headers.get("HOST") or ""
+    uri_type = "http" if tp_type == "h2" else str(tp_type)
+    params: list[tuple[str, str]] = [("type", uri_type)]
     if tp_type == "ws":
         params.append(("path", str(tp.get("path", "/"))))
+        host_header = header_host(tp.get("headers"))
         if host_header:
-            params.append(("host", str(host_header)))
+            params.append(("host", host_header))
     elif tp_type == "grpc":
         params.append(("serviceName", str(tp.get("service_name", ""))))
-    elif tp_type in ("http", "h2"):
+    elif tp_type == "h2":
         params.append(("path", str(tp.get("path", "/"))))
         hosts = tp.get("host", [])
-        host = ", ".join(str(h) for h in hosts) if isinstance(hosts, list) else str(hosts or "")
+        host = ",".join(str(h) for h in hosts) if isinstance(hosts, list) else str(hosts or "")
         if host:
             params.append(("host", host))
     elif tp_type == "httpupgrade":
         params.append(("path", str(tp.get("path", "/"))))
-        if host_header:
-            params.append(("host", str(host_header)))
+        host_val = _transport_host(tp)
+        if host_val:
+            params.append(("host", host_val))
     return params
 
 
@@ -193,6 +203,9 @@ def node_to_url(n: Node) -> str:
     host = _url_host(n.server)
 
     if t == "vmess":
+        tp = r.get("transport", {}) or {}
+        if tp.get("type") == "http":
+            return ""
         cfg = {
             "v": "2",
             "ps": n.tag,
@@ -211,23 +224,31 @@ def node_to_url(n: Node) -> str:
         if r.get("tls", {}).get("enabled"):
             cfg["tls"] = "tls"
             cfg["sni"] = r["tls"].get("server_name", "")
-        tp = r.get("transport", {}) or {}
+            if r["tls"].get("insecure"):
+                cfg["allowInsecure"] = True
         if tp.get("type") == "ws":
             cfg["net"] = "ws"
             cfg["path"] = tp.get("path", "/")
-            cfg["host"] = (tp.get("headers", {}) or {}).get("Host", "")
+            cfg["host"] = header_host(tp.get("headers"))
         elif tp.get("type") == "grpc":
             cfg["net"] = "grpc"
             cfg["path"] = tp.get("service_name", "")
-        elif tp.get("type") in ("http", "h2"):
+        elif tp.get("type") == "h2":
             cfg["net"] = "h2"
             cfg["path"] = tp.get("path", "/")
             hosts = tp.get("host", [])
-            cfg["host"] = ", ".join(hosts) if isinstance(hosts, list) else str(hosts or "")
+            cfg["host"] = ",".join(str(h) for h in hosts) if isinstance(hosts, list) else str(hosts or "")
+        elif tp.get("type") == "httpupgrade":
+            cfg["net"] = "httpupgrade"
+            cfg["path"] = tp.get("path", "/")
+            cfg["host"] = _transport_host(tp)
         body = base64.b64encode(json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).encode()).decode()
         return f"vmess://{body}"
 
     if t == "vless":
+        tp = r.get("transport", {}) or {}
+        if tp.get("type") == "http":
+            return ""
         params: list[tuple[str, str]] = []
         tls = r.get("tls", {}) or {}
         if tls.get("enabled"):
@@ -247,7 +268,6 @@ def node_to_url(n: Node) -> str:
                 params.append(("allowInsecure", "1"))
         if r.get("flow"):
             params.append(("flow", str(r["flow"])))
-        tp = r.get("transport", {}) or {}
         if tp.get("type"):
             params.extend(_transport_uri_params(tp))
         else:
@@ -255,9 +275,11 @@ def node_to_url(n: Node) -> str:
         return f"vless://{_enc(r.get('uuid', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "trojan":
+        tp = r.get("transport", {}) or {}
+        if tp.get("type") == "http":
+            return ""
         tls = r.get("tls", {}) or {}
         params = [("sni", str(tls.get("server_name", n.server)))]
-        tp = r.get("transport", {}) or {}
         if tp.get("type"):
             params.extend(_transport_uri_params(tp))
         if tls.get("insecure"):
@@ -265,9 +287,15 @@ def node_to_url(n: Node) -> str:
         return f"trojan://{_enc(r.get('password', ''))}@{host}:{n.server_port}?{_encode_query(params)}#{_enc(n.tag)}"
 
     if t == "shadowsocks":
-        userinfo = f"{r.get('method', '')}:{r.get('password', '')}"
-        b64 = base64.urlsafe_b64encode(userinfo.encode()).decode().rstrip("=")
-        url = f"ss://{b64}@{host}:{n.server_port}"
+        method = str(r.get("method", ""))
+        password = str(r.get("password", ""))
+        if method.startswith("2022-blake3-"):
+            # SIP002：AEAD-2022 不得用 Base64URL，method/password 各自百分号编码
+            url = f"ss://{_enc(method)}:{_enc(password)}@{host}:{n.server_port}"
+        else:
+            userinfo = f"{method}:{password}"
+            b64 = base64.urlsafe_b64encode(userinfo.encode()).decode().rstrip("=")
+            url = f"ss://{b64}@{host}:{n.server_port}"
         if r.get("plugin"):
             opts = r["plugin"]
             if r.get("plugin_opts"):
@@ -278,11 +306,11 @@ def node_to_url(n: Node) -> str:
     if t == "shadowsocksr":
         password_b64 = _std_b64_no_pad(r.get("password", ""))
         head = f"{host}:{n.server_port}:{r.get('protocol', 'origin')}:{r.get('method', '')}:{r.get('obfs', 'plain')}:{password_b64}"
-        ssr_params = [f"remarks={_std_b64_no_pad(n.tag)}"]
+        ssr_params = [f"remarks={_enc(_std_b64_no_pad(n.tag))}"]
         if r.get("obfs_param"):
-            ssr_params.append(f"obfsparam={_std_b64_no_pad(r['obfs_param'])}")
+            ssr_params.append(f"obfsparam={_enc(_std_b64_no_pad(r['obfs_param']))}")
         if r.get("protocol_param"):
-            ssr_params.append(f"protoparam={_std_b64_no_pad(r['protocol_param'])}")
+            ssr_params.append(f"protoparam={_enc(_std_b64_no_pad(r['protocol_param']))}")
         full = f"{head}/?{'&'.join(ssr_params)}"
         return "ssr://" + _std_b64_no_pad(full)
 
@@ -364,6 +392,39 @@ def _clash_reality_mlkem_enabled() -> bool:
     return os.environ.get("CLASH_REALITY_MLKEM", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def _apply_clash_transport(proxy: dict[str, Any], tp: dict[str, Any]) -> None:
+    tp_type = tp.get("type")
+    if tp_type == "ws":
+        proxy["network"] = "ws"
+        proxy["ws-opts"] = {"path": tp.get("path", "/"), "headers": tp.get("headers", {})}
+    elif tp_type == "grpc":
+        proxy["network"] = "grpc"
+        proxy["grpc-opts"] = {"grpc-service-name": tp.get("service_name", "")}
+    elif tp_type == "h2":
+        proxy["network"] = "h2"
+        proxy["h2-opts"] = {"path": tp.get("path", "/"), "host": tp.get("host", [])}
+    elif tp_type == "http":
+        # Clash network: http 对应 http-opts，不能写成 h2
+        http_opts: dict[str, Any] = {"method": tp.get("method", "GET"), "path": [tp.get("path", "/")]}
+        hosts = tp.get("host")
+        if hosts:
+            http_opts["host"] = list(hosts) if isinstance(hosts, list) else [str(hosts)]
+        if tp.get("headers"):
+            http_opts["headers"] = dict(tp["headers"])
+        proxy["network"] = "http"
+        proxy["http-opts"] = http_opts
+    elif tp_type == "httpupgrade":
+        host = _transport_host(tp)
+        headers = dict(tp.get("headers") or {}) if isinstance(tp.get("headers"), dict) else {}
+        for key in ("host", "HOST"):
+            headers.pop(key, None)
+        if host:
+            headers["Host"] = host
+        proxy["network"] = "ws"
+        ws_opts: dict[str, Any] = {"path": tp.get("path", "/"), "headers": headers, "v2ray-http-upgrade": True}
+        proxy["ws-opts"] = ws_opts
+
+
 def node_to_clash(n: Node) -> dict[str, Any] | None:
     """把内部 Node 转成 Clash/mihomo 的 proxy 字典；不支持的协议返回 None。
 
@@ -383,16 +444,7 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
             proxy["servername"] = r_tls.get("server_name", "")
             if r_tls.get("insecure"):
                 proxy["skip-cert-verify"] = True
-        tp = r.get("transport", {})
-        if tp.get("type") == "ws":
-            proxy["network"] = "ws"
-            proxy["ws-opts"] = {"path": tp.get("path", "/"), "headers": tp.get("headers", {})}
-        elif tp.get("type") == "grpc":
-            proxy["network"] = "grpc"
-            proxy["grpc-opts"] = {"grpc-service-name": tp.get("service_name", "")}
-        elif tp.get("type") == "http":
-            proxy["network"] = "h2"
-            proxy["h2-opts"] = {"path": tp.get("path", "/"), "host": tp.get("host", [])}
+        _apply_clash_transport(proxy, r.get("transport", {}) or {})
         return proxy
 
     if t == "vless":
@@ -420,16 +472,7 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
                 fp = _REALITY_CLASH_FINGERPRINT
             if fp:
                 proxy["client-fingerprint"] = fp
-        tp = r.get("transport", {})
-        if tp.get("type") == "ws":
-            proxy["network"] = "ws"
-            proxy["ws-opts"] = {"path": tp.get("path", "/"), "headers": tp.get("headers", {})}
-        elif tp.get("type") == "grpc":
-            proxy["network"] = "grpc"
-            proxy["grpc-opts"] = {"grpc-service-name": tp.get("service_name", "")}
-        elif tp.get("type") == "http":
-            proxy["network"] = "h2"
-            proxy["h2-opts"] = {"path": tp.get("path", "/"), "host": tp.get("host", [])}
+        _apply_clash_transport(proxy, r.get("transport", {}) or {})
         return proxy
 
     if t == "trojan":
@@ -438,16 +481,7 @@ def node_to_clash(n: Node) -> dict[str, Any] | None:
                  "sni": r_tls.get("server_name", n.server), "udp": True}
         if r_tls.get("insecure"):
             proxy["skip-cert-verify"] = True
-        tp = r.get("transport", {})
-        if tp.get("type") == "ws":
-            proxy["network"] = "ws"
-            proxy["ws-opts"] = {"path": tp.get("path", "/"), "headers": tp.get("headers", {})}
-        elif tp.get("type") == "grpc":
-            proxy["network"] = "grpc"
-            proxy["grpc-opts"] = {"grpc-service-name": tp.get("service_name", "")}
-        elif tp.get("type") == "http":
-            proxy["network"] = "h2"
-            proxy["h2-opts"] = {"path": tp.get("path", "/"), "host": tp.get("host", [])}
+        _apply_clash_transport(proxy, r.get("transport", {}) or {})
         return proxy
 
     if t == "shadowsocks":
@@ -535,6 +569,12 @@ def node_to_singbox(n: Node) -> dict[str, Any] | None:
     """把内部 Node 转成 sing-box outbound；sing-box 不支持的协议返回 None。"""
     if n.type not in _SINGBOX_OUTBOUND_TYPES:
         return None
+    raw_tp = n.raw.get("transport")
+    if isinstance(raw_tp, dict):
+        tp_type = raw_tp.get("type")
+        if tp_type == "http":
+            # Clash http-opts 的 HTTP/1.1 传输 sing-box 无法表达，显式跳过
+            return None
     ob = n.to_singbox()
     if n.type == "vless":
         flow = ob.get("flow")
@@ -547,6 +587,21 @@ def node_to_singbox(n: Node) -> dict[str, Any] | None:
             utls = tls.get("utls")
             if not isinstance(utls, dict) or not utls.get("fingerprint"):
                 tls["utls"] = {"enabled": True, "fingerprint": "chrome"}
+    tp = ob.get("transport")
+    if isinstance(tp, dict):
+        tp_type = tp.get("type")
+        if tp_type == "h2":
+            converted: dict[str, Any] = {"type": "http", "path": tp.get("path", "/")}
+            hosts = tp.get("host")
+            if hosts:
+                converted["host"] = list(hosts) if isinstance(hosts, list) else [hosts]
+            ob["transport"] = converted
+        elif tp_type == "httpupgrade":
+            upgraded = dict(tp)
+            host = _transport_host(tp)
+            if host:
+                upgraded["host"] = host
+            ob["transport"] = upgraded
     return ob
 
 
@@ -701,7 +756,7 @@ def write_outputs(
         "dns": {
             "servers": [
                 {"type": "https", "tag": "dns-proxy", "server": "1.1.1.1", "detour": "proxy"},
-                {"type": "https", "tag": "dns-direct", "server": "223.5.5.5", "detour": "direct"},
+                {"type": "https", "tag": "dns-direct", "server": "223.5.5.5"},
             ],
             "rules": [
                 {"action": "route", "server": "dns-direct"},
@@ -907,3 +962,24 @@ def generate_converter_links(sub_url: str, output_dir: str, prefix: str = "nodes
     path = f"{output_dir}/{prefix}.converter.md"
     atomic_write(path, content)
     return path
+
+
+def regenerate_output_from_yaml(
+    yaml_path: str,
+    output_dir: str,
+    prefix: str,
+    repo_path: str | None = None,
+    branch: str = "main",
+) -> int:
+    """用当前 parser + generator 从保留的 Clash YAML 重新生成一套当前格式产物。"""
+    with open(yaml_path, "r", encoding="utf-8") as f:
+        text = f.read()
+    nodes = parse_content(text)
+    if not nodes:
+        raise ValueError(f"no nodes parsed from {yaml_path}")
+    count = write_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)
+    write_chunked_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch, chunk_size=100)
+    write_protocol_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)
+    if prefix == "global":
+        write_region_outputs(nodes, output_dir)
+    return count

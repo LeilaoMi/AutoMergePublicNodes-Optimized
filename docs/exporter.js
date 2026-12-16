@@ -115,6 +115,17 @@ function getH2Opts(p) {
   return p["h2-opts"] || p.h2Opts || {};
 }
 
+function parseBool(value) {
+  if (value === true) return true;
+  if (typeof value === "string") return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+  return false;
+}
+
+// Clash network=http 使用 http-opts（HTTP/1.1），URI 与 sing-box 都无法表达
+function isHttp1Transport(p) {
+  return ["vmess", "vless", "trojan"].includes(p.type) && (p.network || "") === "http";
+}
+
 function wsHost(p) {
   const headers = getWsOpts(p).headers || {};
   return String(headers.Host ?? headers.host ?? headers.HOST ?? "");
@@ -144,7 +155,7 @@ export function base64Utf8(str) {
 }
 
 function toBase64UrlUnpadded(str) {
-  return base64Utf8(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return base64Utf8(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/={1,2}$/, "");
 }
 
 function encodeRfc3986(value) {
@@ -167,17 +178,19 @@ function parseUpDownMbps(value, fallback) {
 
 // Clash proxy → URI（V2Ray 通用订阅格式）
 export function proxyToUri(p) {
-  if (!isValidProxy(p)) return null;
+  if (!isValidProxy(p) || isHttp1Transport(p)) return null;
   const name = encodeRfc3986(p.name ?? "");
   const host = formatHost(p.server);
   const port = p.port;
   const sni = p.servername || p.sni || "";
-  const insecure = Boolean(p["skip-cert-verify"]);
+  const insecure = parseBool(p["skip-cert-verify"]);
   try {
     switch (p.type) {
       case "ss": {
-        const cred = toBase64UrlUnpadded(`${p.cipher}:${p.password ?? ""}`);
-        let out = `ss://${cred}@${host}:${port}`;
+        const userinfo = SS_2022_KEY_BYTES[p.cipher] != null
+          ? `${encodeRfc3986(p.cipher)}:${encodeRfc3986(p.password ?? "")}`
+          : toBase64UrlUnpadded(`${p.cipher}:${p.password ?? ""}`);
+        let out = `ss://${userinfo}@${host}:${port}`;
         if (typeof p.plugin === "string" && p.plugin) out += `?plugin=${encodeRfc3986(p.plugin)}`;
         return `${out}#${name}`;
       }
@@ -198,12 +211,13 @@ export function proxyToUri(p) {
           tls: p.tls ? "tls" : "",
           sni: p.tls ? sni : "",
         };
+        if (p.tls && insecure) obj.allowInsecure = true;
         if (network === "ws") {
           obj.host = wsHost(p);
           obj.path = getWsOpts(p).path || "/";
         } else if (network === "grpc") {
           obj.path = getGrpcOpts(p)["grpc-service-name"] || getGrpcOpts(p).grpcServiceName || "";
-        } else if (network === "h2" || network === "http") {
+        } else if (network === "h2") {
           const h2 = getH2Opts(p);
           const hosts = Array.isArray(h2.host) ? h2.host : (h2.host ? [h2.host] : []);
           obj.host = hosts.join(",");
@@ -231,7 +245,7 @@ export function proxyToUri(p) {
           const g = getGrpcOpts(p);
           params.push(["type", "grpc"]);
           params.push(["serviceName", g["grpc-service-name"] || g.grpcServiceName || ""]);
-        } else if (network === "h2" || network === "http") {
+        } else if (network === "h2") {
           const h2 = getH2Opts(p);
           const hosts = Array.isArray(h2.host) ? h2.host : (h2.host ? [h2.host] : []);
           params.push(["type", "http"]);
@@ -270,7 +284,7 @@ export function proxyToUri(p) {
           const g = getGrpcOpts(p);
           params.push(["type", "grpc"]);
           params.push(["serviceName", g["grpc-service-name"] || g.grpcServiceName || ""]);
-        } else if (network === "h2" || network === "http") {
+        } else if (network === "h2") {
           const h2 = getH2Opts(p);
           const hosts = Array.isArray(h2.host) ? h2.host : (h2.host ? [h2.host] : []);
           params.push(["type", "http"]);
@@ -353,7 +367,7 @@ export function buildBase64(proxies) {
 
 // Clash proxy → sing-box outbound
 export function proxyToSingbox(p) {
-  if (!isValidProxy(p)) return null;
+  if (!isValidProxy(p) || isHttp1Transport(p)) return null;
   const typeMap = { ss: "shadowsocks", socks5: "socks", socks: "socks" };
   const obType = typeMap[p.type] || p.type;
   const base = {
@@ -371,7 +385,7 @@ export function proxyToSingbox(p) {
     const sni = p.servername || p.sni || p.server_name;
     if (sni) t.server_name = String(sni);
     else if (required) t.server_name = String(p.server);
-    if (p["skip-cert-verify"]) t.insecure = true;
+    if (parseBool(p["skip-cert-verify"])) t.insecure = true;
     if (p.alpn) t.alpn = Array.isArray(p.alpn) ? [...p.alpn] : [String(p.alpn)];
     if (reality) {
       t.reality = {
@@ -391,20 +405,20 @@ export function proxyToSingbox(p) {
       const ws = getWsOpts(p);
       const host = wsHost(p);
       if (ws["v2ray-http-upgrade"]) {
-        return { type: "httpupgrade", path: String(ws.path || "/"), ...(host ? { headers: { Host: host } } : {}) };
+        return { type: "httpupgrade", path: String(ws.path || "/"), ...(host ? { host } : {}) };
       }
       return { type: "ws", path: String(ws.path || "/"), ...(host ? { headers: { Host: host } } : {}) };
     }
     if (network === "httpupgrade") {
       const ws = getWsOpts(p);
       const host = wsHost(p);
-      return { type: "httpupgrade", path: String(ws.path || "/"), ...(host ? { headers: { Host: host } } : {}) };
+      return { type: "httpupgrade", path: String(ws.path || "/"), ...(host ? { host } : {}) };
     }
     if (network === "grpc") {
       const g = getGrpcOpts(p);
       return { type: "grpc", service_name: String(g["grpc-service-name"] || g.grpcServiceName || "") };
     }
-    if (network === "h2" || network === "http") {
+    if (network === "h2") {
       const h2 = getH2Opts(p);
       const hosts = Array.isArray(h2.host) ? h2.host.map(String) : (h2.host ? [String(h2.host)] : []);
       return { type: "http", path: String(h2.path || "/"), host: hosts };

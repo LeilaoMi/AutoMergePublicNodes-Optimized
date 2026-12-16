@@ -149,7 +149,7 @@
 
 <script type="module">
 import yaml from "https://esm.sh/js-yaml@4.1.0";
-import { buildBase64, buildBase64WithStats, buildSingboxExport } from "./exporter.js";
+import { buildBase64WithStats, buildSingboxExport } from "./exporter.js";
 
 // ============ 状态 ============
 let allProxies = [];      // 全量 clash proxies
@@ -445,6 +445,16 @@ function download(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function exportableBase64() {
+  const st = buildBase64WithStats(filtered);
+  if (st.count === 0) {
+    const skipped = st.skipped ? `（已跳过 ${st.skipped} 个不支持节点）` : "";
+    $("genStat").textContent = `没有可导出的节点${skipped}`;
+    return null;
+  }
+  return st;
+}
+
 function genAndShow(clash, b64Stats) {
   const skipped = b64Stats.skipped ? `，跳过 ${b64Stats.skipped} 个不支持节点` : "";
   $("genStat").innerHTML = `已生成: Clash <b>${clash.length}</b> 字节, Base64 <b>${b64Stats.text.length}</b> 字节(${b64Stats.count} 节点${skipped})`;
@@ -458,9 +468,10 @@ $("btnClash").onclick = () => {
 };
 $("btnBase64").onclick = () => {
   if (!filtered.length) return;
-  const b64 = buildBase64WithStats(filtered);
-  download(`subnet-${filtered.length}.txt`, b64.text, "text/plain");
-  genAndShow(buildClashYaml(), b64);
+  const st = exportableBase64();
+  if (!st) return;
+  download(`subnet-${st.count}.txt`, st.text, "text/plain");
+  genAndShow(buildClashYaml(), st);
 };
 $("btnCopyClash").onclick = async () => {
   if (!filtered.length) return;
@@ -469,16 +480,22 @@ $("btnCopyClash").onclick = async () => {
 };
 $("btnCopyBase64").onclick = async () => {
   if (!filtered.length) return;
-  await navigator.clipboard.writeText(buildBase64(filtered));
-  $("genStat").textContent = "Base64 订阅已复制到剪贴板";
+  const st = exportableBase64();
+  if (!st) return;
+  await navigator.clipboard.writeText(st.text);
+  const skipped = st.skipped ? `，跳过 ${st.skipped} 个不支持节点` : "";
+  $("genStat").textContent = `Base64 订阅已复制到剪贴板(${st.count} 节点${skipped})`;
 };
 
 // 复制订阅链接: 生成 data: URI 链接, 客户端可直接导入
 $("btnCopyLink").onclick = async () => {
   if (!filtered.length) return;
-  const link = `data:text/plain;base64,${buildBase64(filtered)}`;
+  const st = exportableBase64();
+  if (!st) return;
+  const link = `data:text/plain;base64,${st.text}`;
   await navigator.clipboard.writeText(link);
-  $("genStat").textContent = `data: 链接已复制(含 ${filtered.length} 节点，仅少数客户端支持)`;
+  const skipped = st.skipped ? `，跳过 ${st.skipped} 个不支持节点` : "";
+  $("genStat").textContent = `data: 链接已复制(含 ${st.count} 节点${skipped}，仅少数客户端支持)`;
 };
 
 // sing-box JSON 导出

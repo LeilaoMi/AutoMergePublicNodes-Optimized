@@ -261,7 +261,8 @@ test("sing-box 导出保留 vless/vmess/trojan 的 transport 与 reality 字段"
   const hu = proxyToSingbox(VLESS_HTTPUPGRADE);
   assert.equal(hu.transport.type, "httpupgrade");
   assert.equal(hu.transport.path, "/upgrade");
-  assert.equal(hu.transport.headers.Host, "hu.example.com");
+  assert.equal(hu.transport.host, "hu.example.com");
+  assert.equal(hu.transport.headers, undefined);
 
   const vmess = proxyToSingbox(VMESS_WS);
   assert.deepEqual(vmess.transport, { type: "ws", path: "/v", headers: { Host: "v.example.com" } });
@@ -458,4 +459,128 @@ test("buildSingboxJson 返回可解析 JSON", () => {
   const cfg = JSON.parse(text);
   assert.equal(cfg.route.final, "🚀 节点选择");
   assert.ok(cfg.outbounds.some((o) => o.type === "selector"));
+});
+
+test("SS AEAD-2022 按 SIP002 导出百分号编码 userinfo，其他方法保持 Base64URL", () => {
+  const key = Buffer.from("A".repeat(16)).toString("base64"); // ends with ==
+  const p2022 = {
+    name: "ss2022",
+    type: "ss",
+    server: "ss22.example.com",
+    port: 8388,
+    cipher: "2022-blake3-aes-128-gcm",
+    password: key,
+  };
+  const uri = proxyToUri(p2022);
+  assert.ok(uri.startsWith("ss://2022-blake3-aes-128-gcm:"), uri);
+  const userinfo = uri.slice("ss://".length).split("@")[0];
+  const [method, encPwd] = userinfo.split(":");
+  assert.equal(method, "2022-blake3-aes-128-gcm");
+  assert.ok(!encPwd.includes("="));
+  assert.equal(decodeURIComponent(encPwd), key);
+
+  const multi = proxyToUri({ ...p2022, password: `${key}:${key}` });
+  const [, multiPwd] = multi.slice("ss://".length).split("@")[0].split(":");
+  assert.equal(decodeURIComponent(multiPwd), `${key}:${key}`);
+
+  const plainUri = proxyToUri(SS);
+  assert.ok(!plainUri.includes("aes-256-gcm:"), plainUri);
+});
+
+test("VMess URI 仅在 insecure 为真时写入 allowInsecure", () => {
+  const insecure = { ...VMESS_WS, "skip-cert-verify": true };
+  const payload = JSON.parse(Buffer.from(proxyToUri(insecure).slice("vmess://".length), "base64").toString("utf8"));
+  assert.equal(payload.allowInsecure, true);
+  for (const value of [undefined, false, "0", "false"]) {
+    const p = { ...VMESS_WS, "skip-cert-verify": value };
+    const obj = JSON.parse(Buffer.from(proxyToUri(p).slice("vmess://".length), "base64").toString("utf8"));
+    assert.equal(obj.allowInsecure, undefined, `value=${value}`);
+  }
+});
+
+test("浏览器导出的 skip-cert-verify 严格布尔解析不把字符串 false 当作开启", () => {
+  const variants = [
+    { ...VLESS_WS, "skip-cert-verify": "false" },
+    { ...VLESS_WS, "skip-cert-verify": "0" },
+    { ...TROJAN_WS, "skip-cert-verify": "false" },
+    { ...HY2, "skip-cert-verify": "0" },
+    { ...HTTP_TLS, "skip-cert-verify": "false" },
+  ];
+  for (const p of variants) {
+    const ob = proxyToSingbox(p);
+    assert.ok(!(ob.tls && ob.tls.insecure), `${p.type} should not be insecure`);
+    const uri = proxyToUri(p);
+    assert.ok(uri && !uri.includes("allowInsecure=1") && !uri.includes("insecure=1"), uri);
+  }
+  for (const value of [true, "true", "1", "yes", "on"]) {
+    const ob = proxyToSingbox({ ...VLESS_WS, "skip-cert-verify": value });
+    assert.equal(ob.tls.insecure, true, `value=${value}`);
+  }
+});
+
+test("HTTP Upgrade 导出写入 transport.host 而不是 headers.Host", () => {
+  const explicit = {
+    name: "hu",
+    type: "vless",
+    server: "hu.example.com",
+    port: 443,
+    uuid: "11111111-1111-1111-1111-111111111111",
+    tls: true,
+    servername: "tls.example.com",
+    network: "httpupgrade",
+    "ws-opts": { path: "/up", headers: { Host: "cdn.example.com" } },
+  };
+  const viaFlag = {
+    ...explicit,
+    name: "hu-flag",
+    network: "ws",
+    "ws-opts": { path: "/up", headers: { Host: "cdn.example.com" }, "v2ray-http-upgrade": true },
+  };
+  for (const p of [explicit, viaFlag]) {
+    const ob = proxyToSingbox(p);
+    assert.equal(ob.transport.type, "httpupgrade");
+    assert.equal(ob.transport.host, "cdn.example.com");
+    assert.equal(ob.transport.headers, undefined);
+  }
+});
+
+test("Clash http-opts 与 h2-opts 分开处理，http-opts 无法表达时显式跳过", () => {
+  const http11 = {
+    name: "vhttp",
+    type: "vless",
+    server: "example.com",
+    port: 443,
+    uuid: "11111111-1111-1111-1111-111111111111",
+    tls: true,
+    servername: "example.com",
+    network: "http",
+    "http-opts": { method: "GET", path: ["/custom"], headers: { Host: ["a.example.com"] } },
+  };
+  assert.equal(proxyToUri(http11), null);
+  assert.equal(proxyToSingbox(http11), null);
+  const exported = buildSingboxExport([http11]);
+  assert.equal(exported.exported, 0);
+  assert.equal(exported.skipped, 1);
+
+  const h2 = {
+    ...VLESS_H2,
+    "h2-opts": { path: "/h2", host: ["a.example.com", "b.example.com"] },
+  };
+  const ob = proxyToSingbox(h2);
+  assert.equal(ob.transport.type, "http");
+  assert.deepEqual(ob.transport.host, ["a.example.com", "b.example.com"]);
+  const h2Url = new URL(proxyToUri(h2));
+  assert.equal(h2Url.searchParams.get("type"), "http");
+  assert.equal(h2Url.searchParams.get("host"), "a.example.com,b.example.com");
+});
+
+test("index.html 零可导出节点阻止空导出并使用实际导出数", () => {
+  const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
+  assert.ok(!index.includes("buildBase64(filtered)"));
+  assert.ok(index.includes("st.count === 0"));
+  assert.ok(index.includes("subnet-${st.count}.txt"));
+  const guards = index.match(/if \(!st\) return;/g) || [];
+  assert.ok(guards.length >= 3);
+  const skipMsgs = index.match(/st\.skipped/g) || [];
+  assert.ok(skipMsgs.length >= 3);
 });

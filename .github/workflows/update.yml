@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4 # zizmor: ignore[artipacked] 该任务需要推送提交
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] 该任务需要推送提交
 
       - name: Restore state from data branch
         # 大文件（全量池、geo 缓存、稳定性历史）放在 data 分支，每轮只保留一个提交，不再撑大 main 的历史
@@ -171,6 +171,13 @@ jobs:
             --test-limit "$TEST_LIMIT" \
             --min-retain-ratio "$MIN_RETAIN_RATIO" \
             --repo "${{ github.repository }}" \
+            --branch "$DEFAULT_BRANCH"
+
+      - name: Regenerate preserved outputs from retained YAML
+        run: |
+          python tools/regenerate_preserved_outputs.py \
+            --output-dir output \
+            --repo-path "${{ github.repository }}" \
             --branch "$DEFAULT_BRANCH"
 
       - name: Validate generated outputs with real clients

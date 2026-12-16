@@ -334,7 +334,7 @@ proxies:
         })
         assert node is not None
         transport = (node.raw or {}).get("transport") or {}
-        self.assertEqual(transport.get("type"), "http")
+        self.assertEqual(transport.get("type"), "h2")
         self.assertEqual(transport.get("path"), "/h2")
         self.assertEqual(transport.get("host"), ["h.example"])
 
