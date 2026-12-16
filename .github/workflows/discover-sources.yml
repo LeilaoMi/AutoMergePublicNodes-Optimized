@@ -81,6 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           ARGS=(--singbox ./sing-box
+                --repo "$GITHUB_REPOSITORY"
                 --test-concurrency 8
                 --deadline-seconds 1100)
           if [ "${DRY_RUN:-false}" != "true" ]; then

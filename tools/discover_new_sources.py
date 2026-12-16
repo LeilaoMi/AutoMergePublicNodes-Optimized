@@ -83,6 +83,9 @@ POOL_CANDIDATES = (Path("output/all.urls"), Path("output/global.urls"))
 # 池子按行切片解析，单片远小于 parser.MAX_PARSE_BYTES（10MB）的截断阈值
 POOL_CHUNK_CHARS = 1_000_000
 
+# 单个候选最多解析验证多少个池外节点：够 10 个就行，不必为几千个节点逐个等 DNS
+VERIFY_TIMEOUT = 2.0
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -98,6 +101,7 @@ class Evaluation:
     reason: str | None = None
     parsed: int = 0
     new_nodes: int = 0
+    verified_new: int = 0
     sample_size: int = 0
     sample_passed: int = 0
     ssrf_blocked: int = 0
@@ -111,6 +115,7 @@ class Evaluation:
             "reason": self.reason,
             "parsed": self.parsed,
             "new_nodes": self.new_nodes,
+            "verified_new": self.verified_new,
             "sample": self.sample_size,
             "passed": self.sample_passed,
             "ssrf_blocked": self.ssrf_blocked,
@@ -254,33 +259,24 @@ def _url_leaf(url: str) -> str:
         return "sub"
 
 
-def _url_owner(url: str) -> str:
-    """README 里指向别家仓库的直链，按被指向仓库的 owner 命名，避免名字误导。"""
-    try:
-        parts = [segment for segment in urlsplit(url).path.split("/") if segment]
-    except ValueError:
-        return ""
-    if parts and parts[0] == "gh" and len(parts) > 1:  # jsDelivr: /gh/<owner>/<repo>@<ref>/...
-        parts = parts[1:]
-    return parts[0] if parts else ""
-
-
 def _url_repo(url: str) -> str | None:
-    """从白名单直链里取出 `owner/repo`；gist 没有仓库元数据，返回 None。"""
+    """从白名单直链里取出 `owner/repo`；gist 与 jsDelivr 的非 gh 命名空间返回 None。"""
     try:
-        parts = [segment for segment in urlsplit(url).path.split("/") if segment]
+        parts = urlsplit(url)
     except ValueError:
         return None
-    if len(parts) < 2:
-        return None
-    if parts[0] == "gh":  # jsDelivr: /gh/<owner>/<repo>@<ref>/...
-        if len(parts) < 3:
-            return None
-        return f"{parts[1]}/{parts[2].split('@', 1)[0]}"
-    host = (urlsplit(url).hostname or "").lower()
+    host = (parts.hostname or "").lower()
+    segments = [segment for segment in parts.path.split("/") if segment]
     if host == "gist.githubusercontent.com":
+        return None  # gist 没有仓库元数据可查
+    if host == "cdn.jsdelivr.net":
+        if len(segments) < 3 or segments[0] != "gh":
+            return None  # /npm/、/pkg/ 等命名空间不是 GitHub 仓库
+        return f"{segments[1]}/{segments[2].split('@', 1)[0]}"
+    if len(segments) < 2:
         return None
-    return f"{parts[0]}/{parts[1]}"
+    # raw.githubusercontent.com：前两段就是 owner/repo，owner 恰好叫 gh 也不能当命名空间前缀
+    return f"{segments[0]}/{segments[1]}"
 
 
 def _repo_candidates(
@@ -386,35 +382,51 @@ async def _resolve_host_ips(host: str, port: int, timeout: float) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
-async def _pin_public_ips(
+def _pin_node_to(node: Node, ip: str) -> Node:
+    """复制节点并把 server 换成校验过的 IP，同时保住 WS / httpupgrade 的默认 Host。
+
+    sing-box 在没有显式 Host 时用 `server:port` 当 Host；钉 IP 后如果不补回来，
+    依赖 Host 路由的服务端会拒握手，好源会被误判成连不通。
+    """
+    raw = dict(node.raw)
+    transport = raw.get("transport")
+    if isinstance(transport, dict):
+        transport = dict(transport)
+        kind = transport.get("type")
+        if kind == "ws":
+            headers = transport.get("headers")
+            headers = dict(headers) if isinstance(headers, dict) else {}
+            if not str(headers.get("Host") or "").strip():
+                headers["Host"] = f"{node.server}:{node.server_port}"
+            transport["headers"] = headers
+        elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():
+            transport["host"] = node.server
+        raw["transport"] = transport
+    return replace(node, server=ip, raw=raw)
+
+
+async def _verify_public_nodes(
     nodes: Sequence[Node],
-    timeout: float = 3.0,
+    limit: int,
+    timeout: float = VERIFY_TIMEOUT,
     resolver: Callable[[str, int, float], Awaitable[list[str]]] = _resolve_host_ips,
 ) -> tuple[list[Node], int]:
-    """把节点 server 钉到校验过的公网 IP，返回 (可测节点, 被剔除数)。
+    """逐个解析池外节点，只留下列表里能确认是公网地址的节点，并把 server 钉到该 IP。
 
-    `filter_ssrf` 只拦 IP 字面量；域名节点如果只做一次解析检查，送测时 sing-box
-    会再解析一次，中间可被 DNS 重绑定换成回环/内网地址（TOCTOU）。所以这里直接把
-    server 换成解析并校验过的 IP：TLS 的 `server_name` 与 transport 的 Host 留在
-    节点上，SNI、证书和 Host 路由行为不变。解析失败或全部解析到私网的节点不送测。
+    返回 (可测节点, 被剔除数)。只检查前 `limit` 个：确认够数就够，不必为几千个节点
+    逐个等 DNS。解析失败或只解析到私网/回环/云元数据地址的节点不送测，也不计入净新增。
     """
-
-    async def _resolve_public(node: Node) -> str | None:
-        for ip in await resolver(node.server, node.server_port, timeout):
-            if not is_ssrf_target(ip):
-                return ip
-        return None
-
-    resolved = await asyncio.gather(*[_resolve_public(node) for node in nodes])
-    pinned: list[Node] = []
-    for node, ip in zip(nodes, resolved, strict=True):
+    checked = list(nodes)[: max(limit, 1)]
+    resolved = await asyncio.gather(*[resolver(node.server, node.server_port, timeout) for node in checked])
+    verified: list[Node] = []
+    dropped = 0
+    for node, ips in zip(checked, resolved, strict=True):
+        ip = next((candidate for candidate in ips if not is_ssrf_target(candidate)), None)
         if ip is None:
+            dropped += 1
             continue
-        if ip == node.server:
-            pinned.append(node)
-            continue
-        pinned.append(replace(node, server=ip, raw=dict(node.raw)))
-    return pinned, len(nodes) - len(pinned)
+        verified.append(node if ip == node.server else _pin_node_to(node, ip))
+    return verified, dropped
 
 
 async def evaluate_candidate(
@@ -446,12 +458,19 @@ async def evaluate_candidate(
         evaluation.duration = time.monotonic() - started
         return evaluation
 
-    sample, internal = await _pin_public_ips(select_sample(assessment.unique_nodes, policy.sample_size))
-    evaluation.ssrf_blocked += internal
+    verified, blocked = await _verify_public_nodes(assessment.unique_nodes, policy.verify_nodes)
+    evaluation.ssrf_blocked += blocked
+    evaluation.verified_new = len(verified)
+    if len(verified) < policy.min_new_nodes:
+        # 池外节点里能确认是公网的不到 10 个，不能靠缩水连通率分母过关
+        evaluation.reason = f"too-few-verified-new-nodes:{len(verified)}<{policy.min_new_nodes}"
+        evaluation.duration = time.monotonic() - started
+        return evaluation
+
+    sample = select_sample(verified, policy.sample_size)
+    flags = await deps.test_nodes(sample)
     evaluation.sample_size = len(sample)
-    if sample:
-        flags = await deps.test_nodes(sample)
-        evaluation.sample_passed = sum(1 for flag in list(flags)[: len(sample)] if flag)
+    evaluation.sample_passed = sum(1 for flag in list(flags)[: len(sample)] if flag)
     evaluation.reason = connectivity_rejection(evaluation.sample_passed, evaluation.sample_size, policy)
     evaluation.duration = time.monotonic() - started
     return evaluation

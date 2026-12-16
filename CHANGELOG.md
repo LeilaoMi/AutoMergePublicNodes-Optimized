@@ -5,14 +5,14 @@
 ## 2026-12-17 每周自动发现新订阅源
 
 - 新增 `discover-sources.yml`：每周日 20:00 UTC 搜一轮公开节点仓库，全部门槛通过才把新源直推默认分支，单次最多 3 个、活跃源封顶 120 个；手动运行默认 `dry_run`，只评估不写盘。
-- 新增 `core/discovery.py` 与 `tools/discover_new_sources.py`：仓库信誉（非 fork、近 30 天有推送、`stars >= 3` 或建库满 30 天）、链接白名单（只收 `raw.githubusercontent.com` / `gist.githubusercontent.com` / `cdn.jsdelivr.net` 的 https 直链）、试抓解析（至少 15 个节点）、净新增（至少 10 个池外节点）、抽样真测（至少 3 个通过且通过率 >= 10%）五道门槛，逐条记录判定原因。
-- 测前剔私网：指向私有/回环/云元数据地址的节点在计数前就被丢掉；抽样后域名先解析一次并把 `server` 钉到校验过的公网 IP 再送 sing-box（TLS `server_name` 与 Host 不变），避开 DNS 重绑定。
+- 新增 `core/discovery.py` 与 `tools/discover_new_sources.py`：仓库信誉（非 fork、近 30 天有推送、`stars >= 3` 或建库满 30 天）、链接白名单（只收 `raw.githubusercontent.com` / `gist.githubusercontent.com` / `cdn.jsdelivr.net` 的 https 直链）、试抓解析（至少 15 个节点）、净新增（池外节点里至少 10 个解析确认为公网地址）、抽样真测（至少 3 个通过且通过率 >= 10%）五道门槛，逐条记录判定原因。
+- 测前剔私网：指向私有/回环/云元数据地址的节点在计数前就被丢掉；池外节点先解析确认公网再把 `server` 钉到该 IP 送测（TLS `server_name`、WS 默认 Host 不变），避开 DNS 重绑定；确认不到 10 个公网新节点就不放行。
 - 历史黑名单从 `config/sources.yaml` 的提交历史重建（走 GitHub Contents API，不依赖完整 clone），历史上被移除或停用过的 URL 不会被再次引入；超过回溯上限（默认 300 条提交）或读取出错时本轮直接放弃，不用不完整的黑名单入库。
 - README 里指向别家仓库的直链，目标仓库也要过同一套信誉门槛，不能绕过星标与建库天数。
 - 池子按行切片解析，不受 `parse_content()` 的 10MB 截断影响，避免把池子尾部已有节点误当净新增。
 - 新增来源带 `discovered: YYYY-MM-DD` 标记，发现记录写入 `output/source_discovery_log.json`（保留最近 30 次）；写盘前必须通过 `tools/validate_config.py`，失败则整轮放弃，不弄脏默认分支。
 - `core/fetcher.py` 新增 `fetch_text_validated()`：复用现有 SSRF 解析与逐跳重定向校验的单 URL 抓取入口。
-- 新增 97 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
+- 新增 99 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
 
 ## 2026-11-04 Clash REALITY 开启 ML-KEM
 

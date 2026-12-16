@@ -81,6 +81,7 @@ class DiscoveryPolicy:
     min_parsed_nodes: int = 15
     min_new_nodes: int = 10
     sample_size: int = 12
+    verify_nodes: int = 40
     min_sample_passed: int = 3
     min_sample_pass_rate: float = 0.10
     max_new_sources: int = 3

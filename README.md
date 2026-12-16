@@ -253,7 +253,7 @@ python tools/suggest_source_cleanup.py --output-dir output --sources config/sour
 - **仓库信誉**：`stars >= 3`，或者建库满 30 天（`stars < 3` 也可以）；建库不满 30 天且不足 3 星的直接拒绝。
 - **链接白名单**：只收 `raw.githubusercontent.com`、`gist.githubusercontent.com`、`cdn.jsdelivr.net` 的 https 直链，拒绝带账号密码的链接、纯 IP、短链、百分号编码路径和跨目录路径，并复用 `core/fetcher.py` 的 SSRF 与逐跳重定向校验。
 - **去重**：跳过 `config/sources.yaml` 里已有的 URL，以及历史上被移除或停用过的 URL（从 `config/sources.yaml` 的提交历史重建，不依赖本地浅克隆）。历史超过回溯上限（默认 300 条提交）或读取失败时本轮直接放弃，不用不完整的黑名单入库。
-- **验真**：至少解析出 15 个有效节点，剔除指向私网/云元数据地址的节点后，至少还有 10 个是现有池子里没有的；再抽最多 12 个节点用 sing-box 真测（域名节点先解析并把 server 钉到校验过的公网 IP，避免 DNS 重绑定；TLS 的 `server_name` 与 Host 不变），至少 3 个通过且通过率不低于 10%。
+- **验真**：至少解析出 15 个有效节点。池外新节点里，最多挑 40 个先解析确认是公网地址（域名同时把 server 钉到该 IP，避免 DNS 重绑定；TLS 的 `server_name` 与 WS 的 Host 不变），能确认的不足 10 个就不放行；再从这些已确认的节点里抽最多 12 个用 sing-box 真测，至少 3 个通过且通过率不低于 10%。
 - **落库**：单次最多 3 个源，活跃源（`enabled != false`）封顶 120 个。新增条目带 `discovered: YYYY-MM-DD`，同时写 `output/source_discovery_log.json`（保留最近 30 次），写盘前必须通过 `tools/validate_config.py`。
 
 本地只评估不写盘（默认 dry run，在仓库根运行，池子默认读 `output/all.urls`）：

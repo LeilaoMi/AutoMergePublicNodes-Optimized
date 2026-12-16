@@ -927,13 +927,17 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(stats["readme-repo-young-unstarred"], 1)
         self.assertEqual(deps.client.errors, [])
 
-    def test_pin_public_ips_rewrites_host_and_keeps_sni(self):
-        from tools.discover_new_sources import _pin_public_ips
+    def test_verify_public_nodes_pins_ip_and_keeps_host(self):
+        from tools.discover_new_sources import _verify_public_nodes
 
-        node = parse_content(
-            "vless://00000000-0000-0000-0000-000000000001@node.example:443"
-            "?encryption=none&security=tls&sni=node.example&type=ws#x"
-        )[0]
+        nodes = parse_content(
+            "\n".join([
+                "vless://00000000-0000-0000-0000-000000000001@node.example:443"
+                "?encryption=none&security=tls&sni=node.example&type=ws&path=%2Fws#a",
+                "vless://00000000-0000-0000-0000-000000000002@node.example:8443"
+                "?encryption=none&security=tls&type=ws&host=cdn.example.com&path=%2Fws#b",
+            ])
+        )
 
         async def _public(host: str, port: int, timeout: float) -> list[str]:
             return ["93.184.216.34"]
@@ -944,16 +948,35 @@ class RunDiscoveryTests(unittest.TestCase):
         async def _nothing(host: str, port: int, timeout: float) -> list[str]:
             return []
 
-        pinned, dropped = asyncio.run(_pin_public_ips([node], resolver=_public))
+        verified, dropped = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_public))
         self.assertEqual(dropped, 0)
-        self.assertEqual(pinned[0].server, "93.184.216.34")
-        self.assertEqual(pinned[0].raw["tls"]["server_name"], "node.example")
-        self.assertEqual(node.server, "node.example")  # 原始节点不被修改
+        self.assertEqual([node.server for node in verified], ["93.184.216.34"] * 2)
+        # 未显式设置 Host 的 WS 节点，钉 IP 后要保住原来的默认 Host
+        self.assertEqual(verified[0].raw["transport"]["headers"]["Host"], "node.example:443")
+        # 显式 Host 原样保留
+        self.assertEqual(verified[1].raw["transport"]["headers"]["Host"], "cdn.example.com")
+        self.assertEqual(verified[0].raw["tls"]["server_name"], "node.example")
+        self.assertEqual(nodes[0].server, "node.example")  # 原始节点不被修改
 
-        _, dropped_private = asyncio.run(_pin_public_ips([node], resolver=_private))
-        self.assertEqual(dropped_private, 1)
-        _, dropped_unresolved = asyncio.run(_pin_public_ips([node], resolver=_nothing))
-        self.assertEqual(dropped_unresolved, 1)
+        _, dropped_private = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_private))
+        self.assertEqual(dropped_private, 2)
+        _, dropped_unresolved = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_nothing))
+        self.assertEqual(dropped_unresolved, 2)
+
+    def test_verify_public_nodes_checks_at_most_limit(self):
+        from tools.discover_new_sources import _verify_public_nodes
+
+        nodes = parse_content(_node_text(30, offset=4000))
+        calls: list[str] = []
+
+        async def _public(host: str, port: int, timeout: float) -> list[str]:
+            calls.append(host)
+            return [host]
+
+        verified, dropped = asyncio.run(_verify_public_nodes(nodes, limit=7, resolver=_public))
+        self.assertEqual(len(calls), 7)
+        self.assertEqual(len(verified), 7)
+        self.assertEqual(dropped, 0)
 
     def test_load_pool_fingerprints_enforces_gate_input(self):
         self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)
@@ -971,13 +994,14 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertGreater(POOL_CHUNK_CHARS, 0)
 
     def test_readme_candidate_named_after_target_owner(self):
-        from tools.discover_new_sources import _url_leaf, _url_owner
+        from tools.discover_new_sources import _url_leaf, _url_repo
 
-        self.assertEqual(
-            _url_owner("https://raw.githubusercontent.com/other-owner/repo9/main/all.txt"), "other-owner"
-        )
-        self.assertEqual(_url_owner("https://cdn.jsdelivr.net/gh/someone/repo@main/sub.yaml"), "someone")
-        self.assertEqual(_url_owner("https://gist.githubusercontent.com/gistuser/abc/raw/sub.txt"), "gistuser")
+        self.assertEqual(_url_repo("https://raw.githubusercontent.com/other-owner/repo9/main/all.txt"), "other-owner/repo9")
+        # owner 恰好叫 gh 时仍是 raw 格式，不能当 jsDelivr 的 /gh/ 前缀
+        self.assertEqual(_url_repo("https://raw.githubusercontent.com/gh/goodrepo/main/sub.txt"), "gh/goodrepo")
+        self.assertEqual(_url_repo("https://cdn.jsdelivr.net/gh/someone/repo@main/sub.yaml"), "someone/repo")
+        self.assertIsNone(_url_repo("https://cdn.jsdelivr.net/npm/pkg@1.0/file.txt"))  # 非 gh 命名空间
+        self.assertIsNone(_url_repo("https://gist.githubusercontent.com/gistuser/abc/raw/sub.txt"))
         self.assertEqual(_url_leaf("https://raw.githubusercontent.com/o/r/main/all.txt"), "all.txt")
 
     def test_history_failure_aborts_run(self):
@@ -1033,10 +1057,45 @@ class RunDiscoveryTests(unittest.TestCase):
             )
         )
         self.assertEqual(tested, [])  # 解析到 127.0.0.1，不送测
-        self.assertEqual(evaluation.reason, "no-sample")
+        self.assertEqual(evaluation.reason, "too-few-verified-new-nodes:0<10")
         self.assertEqual(evaluation.sample_size, 0)
-        # 抽了 12 个（默认 sample_size），全部解析到回环地址被剔除
-        self.assertEqual(evaluation.ssrf_blocked, 12)
+        self.assertEqual(evaluation.ssrf_blocked, 15)
+
+    def test_mixed_private_and_public_new_nodes_cannot_pass_net_new_gate(self):
+        # 3 个公网 + 12 个解析到回环的域名：安全净新增只有 3，不能靠缩水分母过关
+        text = (
+            "\n".join(
+                f"vless://00000000-0000-0000-0000-{index:012d}@localhost:443?encryption=none&security=tls#l{index}"
+                for index in range(12)
+            )
+            + "\n"
+            + _node_text(3, offset=6000)
+        )
+        tested: list[int] = []
+
+        async def _fetch(url: str, timeout: int) -> tuple[bool, str, int]:
+            return True, text, len(text)
+
+        async def _test(nodes) -> list[bool]:
+            tested.append(len(nodes))
+            return [True] * len(nodes)
+
+        from tools.discover_new_sources import Candidate
+
+        evaluation = asyncio.run(
+            evaluate_candidate(
+                Candidate("https://raw.githubusercontent.com/o/r/main/sub.txt", "o/r", "sub.txt", "tree"),
+                DiscoveryDeps(client=GitHubClient(transport=lambda url: (200, b"{}")), fetch_text=_fetch, test_nodes=_test),
+                set(),
+                DiscoveryPolicy(),
+                5,
+            )
+        )
+        self.assertEqual(tested, [])
+        self.assertEqual(evaluation.new_nodes, 15)
+        self.assertEqual(evaluation.verified_new, 3)
+        assert evaluation.reason is not None
+        self.assertTrue(evaluation.reason.startswith("too-few-verified-new-nodes:3<10"))
 
 
 if __name__ == "__main__":
