@@ -1,15 +1,3 @@
-# ============================================================
-# 订阅源配置 - 经过审计的活跃源（2026 年仍在更新）
-# ============================================================
-# 字段说明：
-#   url:               订阅 URL，支持 %Y/%m/%d 动态日期模板
-#   name:              来源标识（用于审计报告）
-#   kind:              url(单订阅) | list(订阅列表) | dynamic(动态URL)
-#   enabled:           是否启用
-#   ignore_protocols: 忽略的协议（例如 [ssr, ss]）
-#   max_nodes:         单源最大节点数（0=不限）
-# ============================================================
-
 sources:
 - url: https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt
   name: Au1rxx-base64
@@ -45,12 +33,15 @@ sources:
 - url: https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/wenode.txt
   name: Barabama-we
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/yudou66.txt
   name: Barabama-yudou
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/snakem982/proxypool/main/source/clash-meta.yaml
   name: snakem982
   kind: url
+  enabled: false
 - url: https://cdn.jsdelivr.net/gh/vxiaov/free_proxies@main/clash/clash.provider.yaml
   name: vxiaov
   kind: url
@@ -72,8 +63,6 @@ sources:
 - url: https://raw.githubusercontent.com/Mr8AHAL/v2ray/main/SERVER.txt
   name: Mr8AHAL
   kind: url
-
-# ===== v3.1: 10 个新增高质量源 (2026-05 调研) =====
 - url: https://raw.githubusercontent.com/Misaka-blog/chromego_merge/main/sub/merged_proxies_new.yaml
   name: chromego_merge
   kind: url
@@ -83,15 +72,18 @@ sources:
 - url: https://raw.githubusercontent.com/mfuu/v2ray/master/v2ray
   name: mfuu-v2ray
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/ripaojiedian/freenode/main/clash
   name: ripaojiedian-freenode
   kind: url
 - url: https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/yudou66.yaml
   name: barabama-yudou66
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/nodefree.yaml
   name: barabama-nodefree
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt
   name: mahdibland-V2RayAggregator
   kind: url
@@ -101,26 +93,25 @@ sources:
 - url: https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list.yml
   name: peasoft-NoMoreWalls
   kind: url
-
-# ===== v3.2: 本地验证新增源 (2026-06) =====
 - url: https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt
   name: Epodonios-all
   kind: url
   max_nodes: 0
+  enabled: false
 - url: https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY_RAW.txt
   name: roosterkid-openproxylist-v2ray
   kind: url
-
-# ===== v3.3: 深挖验证新增源 (2026-06) =====
 - url: https://github.com/Delta-Kronecker/V2ray-Config/raw/refs/heads/main/config/all_configs.txt
   name: DeltaKronecker-all
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/moneyfly1/collectSub/refs/heads/main/config_all_merged_nodes.txt
   name: moneyfly1-collectSub
   kind: url
 - url: https://raw.githubusercontent.com/nscl5/5/refs/heads/main/configs/all.txt
   name: nscl5-all
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/HighSpeed.txt
   name: 10ium-HighSpeed
   kind: url
@@ -132,8 +123,6 @@ sources:
   name: 10ium-ScrapeCategorize-Vless
   kind: url
   max_nodes: 0
-
-# ===== v3.4: 补充遗漏订阅源 (2026-06) =====
 - url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/all_sub.txt
   name: MatinGhanbari-all-sub
   kind: url
@@ -158,11 +147,7 @@ sources:
 - url: https://raw.githubusercontent.com/FreeFolksOn/abc-configs-free-vpn-proxy-list/main/README.md
   name: abc-configs-readme-latest30
   kind: url
-
-# ============================================================
-# Telegram 频道源（t.me/s/ 公开网页预览，无需登录）
-# 扫描时间: 2026-06-18 | 共 20 个高产频道
-# ============================================================
+  enabled: false
 - url: https://t.me/s/ShadowsocksM
   name: tg-ShadowsocksM
   kind: url
@@ -215,6 +200,7 @@ sources:
   name: tg-ViProxys
   kind: url
   max_nodes: 500
+  enabled: false
 - url: https://t.me/s/v2Source
   name: tg-v2Source
   kind: url
@@ -223,6 +209,7 @@ sources:
   name: tg-Letiranbreath
   kind: url
   max_nodes: 500
+  enabled: false
 - url: https://t.me/s/An0nymousTeam
   name: tg-An0nymousTeam
   kind: url
@@ -243,220 +230,182 @@ sources:
   name: tg-FreeV2rays
   kind: url
   max_nodes: 500
-
-# ============================================================
-# Telegram 频道源 - 第二批（全量扫描 2026-06-18，节点数≥3 全收录）
-# ============================================================
 - url: https://t.me/s/v2ray_free_conf
   name: tg-v2ray_free_conf
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/Free_Vpn_for_All_of_Us
   name: tg-Free_Vpn_for_All_of_Us
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/V2rayngVpn
   name: tg-V2rayngVpn
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/V2SayFree
   name: tg-V2SayFree
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/shadowproxy66
   name: tg-shadowproxy66
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/v2nodes
   name: tg-v2nodes
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/OutlineReleasedKey
   name: tg-OutlineReleasedKey
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/vaddress
   name: tg-vaddress
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/Farah_VPN
   name: tg-Farah_VPN
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/v2rayng_channel
   name: tg-v2rayng_channel
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/vpnstorefast
   name: tg-vpnstorefast
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/CryptoGuardVPN
   name: tg-CryptoGuardVPN
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/VlessConfig
   name: tg-VlessConfig
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/V2rayNG_Outlinee
   name: tg-V2rayNG_Outlinee
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/ConfigV2rayNG
   name: tg-ConfigV2rayNG
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/SafeNet_Server
   name: tg-SafeNet_Server
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/vpnaloo
   name: tg-vpnaloo
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/CaV2ray
   name: tg-CaV2ray
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/V2RayRootFree
   name: tg-V2RayRootFree
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/abc_configs
   name: tg-abc_configs
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/ConfigWireguard
   name: tg-ConfigWireguard
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/freedomofinfor
   name: tg-freedomofinfor
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/vpnfail_vless
   name: tg-vpnfail_vless
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/DirectVPN
   name: tg-DirectVPN
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/PrivateVPNs
   name: tg-PrivateVPNs
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/BESTFORBEST66
   name: tg-BESTFORBEST66
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/ISVvpn
   name: tg-ISVvpn
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/proxy_kafee
   name: tg-proxy_kafee
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/VmessProtocol
   name: tg-VmessProtocol
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/v2raying
   name: tg-v2raying
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/Parsashonam
   name: tg-Parsashonam
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/mehduox_vpn
   name: tg-mehduox_vpn
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/v2rayfree
   name: tg-v2rayfree
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/xroVPN
   name: tg-xroVPN
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/freeiranianv2rey
   name: tg-freeiranianv2rey
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/ArV2ray
   name: tg-ArV2ray
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/proSSH
   name: tg-proSSH
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/AzadNet
   name: tg-AzadNet
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/Ahmedhamoomi_Servers
   name: tg-Ahmedhamoomi_Servers
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/GrizzlyVPN
   name: tg-GrizzlyVPN
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/freevpnconfigso
   name: tg-freevpnconfigso
   kind: url
   max_nodes: 200
-
 - url: https://t.me/s/ernoxin_shop
   name: tg-ernoxin_shop
   kind: url
   max_nodes: 200
-
+  enabled: false
 - url: https://t.me/s/redfree8
   name: tg-redfree8
   kind: url
