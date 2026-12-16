@@ -12,13 +12,17 @@ import asyncio
 import datetime
 import logging
 import re
+import socket
 from dataclasses import dataclass, field
+from urllib.parse import urljoin, urlsplit
 
 logger = logging.getLogger(__name__)
 
 import aiohttp
 import yaml
+from aiohttp.abc import AbstractResolver, ResolveResult
 
+from core.filtering import is_ssrf_target
 from core.parser import Node, parse_content
 
 
@@ -54,6 +58,60 @@ JSDELIVR_RE = re.compile(r"https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/
 
 # §2.6 单源最大下载字节数, 超过直接 reject, 防止恶意源喂大文件吃光内存
 MAX_FETCH_BYTES = 20 * 1024 * 1024
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+MAX_REDIRECTS = 5
+
+
+class SsrfBlockedError(OSError):
+    """目标域名解析到私有/回环/链路本地/保留地址时在解析层直接拦截。"""
+
+
+class SsrfBlockingResolver(AbstractResolver):
+    """在真正建连前校验解析结果，消除先 getaddrinfo 再 open_connection 的二次解析窗口。"""
+
+    def __init__(self, inner: AbstractResolver | None = None) -> None:
+        self._inner = inner if inner is not None else aiohttp.ThreadedResolver()
+
+    async def resolve(self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET) -> list[ResolveResult]:
+        results = await self._inner.resolve(host, port, family)
+        for item in results:
+            ip = str(item.get("host", ""))
+            if is_ssrf_target(ip):
+                raise SsrfBlockedError(f"SSRFBlocked: {host} resolved to private address {ip}")
+        return results
+
+    async def close(self) -> None:
+        await self._inner.close()
+
+
+def validate_fetch_url(url: str) -> str | None:
+    """校验待抓取/跳转 URL 的协议与主机；返回错误原因，合法返回 None。"""
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return "invalid-url"
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        return f"blocked-scheme:{scheme or 'none'}"
+    if not host:
+        return "missing-host"
+    if is_ssrf_target(host) or host.lower() == "localhost" or host.lower().endswith(".localhost"):
+        return f"blocked-host:{host}"
+    return None
+
+
+def resolve_redirect_target(current_url: str, location: str) -> tuple[str | None, str | None]:
+    """解析重定向目标并复验协议与主机；返回 (target, error)。"""
+    try:
+        target = urljoin(current_url, location.strip())
+    except ValueError:
+        return None, "invalid-redirect"
+    err = validate_fetch_url(target)
+    if err:
+        return None, f"blocked-redirect:{err}"
+    return target, None
 
 
 def to_jsdelivr(url: str) -> str:
@@ -65,28 +123,61 @@ def to_jsdelivr(url: str) -> str:
     return f"https://cdn.jsdelivr.net/gh/{user}/{repo}@{branch}/{path}"
 
 
+async def _fetch_once(session: aiohttp.ClientSession, url: str, timeout: int) -> tuple[str, str, int]:
+    """单次抓取（含安全重定向跟进）；返回 (status, 内容/错误, 字节数)，status 为 ok/error/retry。"""
+    current_url = url
+    for hop in range(MAX_REDIRECTS + 1):
+        bad = validate_fetch_url(current_url)
+        if bad:
+            return "error", bad, 0
+        async with session.get(
+            current_url,
+            timeout=aiohttp.ClientTimeout(total=timeout),
+            allow_redirects=False,
+        ) as resp:
+            if resp.status in REDIRECT_STATUSES:
+                location = resp.headers.get("Location")
+                if not location:
+                    return "error", f"HTTP {resp.status}", 0
+                if hop >= MAX_REDIRECTS:
+                    return "error", "too-many-redirects", 0
+                target, err = resolve_redirect_target(current_url, location)
+                if err or target is None:
+                    return "error", err or "invalid-redirect", 0
+                current_url = target
+                continue
+            if resp.status != 200:
+                if resp.status == 429:
+                    return "retry", "HTTP 429", 0
+                return "error", f"HTTP {resp.status}", 0
+            data = bytearray()
+            async for chunk in resp.content.iter_chunked(65536):
+                data.extend(chunk)
+                if len(data) > MAX_FETCH_BYTES:
+                    return "error", f"too-large:>{MAX_FETCH_BYTES}", 0
+            try:
+                text = data.decode("utf-8", errors="replace")
+            except Exception:
+                text = ""
+            return "ok", text, len(data)
+    return "error", "too-many-redirects", 0
+
+
 async def _fetch_one(session: aiohttp.ClientSession, url: str, timeout: int = 15, retries: int = 2) -> tuple[bool, str, int]:
     """抓取单个 URL，返回 (成功, 内容/错误, 字节数)，带重试"""
     last_err = ""
     for attempt in range(retries + 1):
         try:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
-                if resp.status != 200:
-                    last_err = f"HTTP {resp.status}"
-                    if resp.status == 429 and attempt < retries:
-                        await asyncio.sleep(1.5 * (attempt + 1))
-                        continue
-                    return False, last_err, 0
-                data = bytearray()
-                async for chunk in resp.content.iter_chunked(65536):
-                    data.extend(chunk)
-                    if len(data) > MAX_FETCH_BYTES:
-                        return False, f"too-large:>{MAX_FETCH_BYTES}", 0
-                try:
-                    text = data.decode("utf-8", errors="replace")
-                except Exception:
-                    text = ""
-                return True, text, len(data)
+            status, content, n_bytes = await _fetch_once(session, url, timeout)
+            if status == "ok":
+                return True, content, n_bytes
+            if status == "retry":
+                last_err = content
+                if attempt < retries:
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                return False, last_err, 0
+            return False, content, 0
         except TimeoutError:
             last_err = "timeout"
             if attempt < retries:
@@ -94,6 +185,11 @@ async def _fetch_one(session: aiohttp.ClientSession, url: str, timeout: int = 15
                 continue
             return False, "timeout", 0
         except Exception as e:
+            os_err = getattr(e, "os_error", None)
+            if isinstance(os_err, SsrfBlockedError):
+                return False, str(os_err)[:100], 0
+            if "SSRFBlocked" in str(e):
+                return False, str(e)[:100], 0
             last_err = str(e)[:100]
             if attempt < retries:
                 await asyncio.sleep(0.5 * (attempt + 1))
@@ -135,8 +231,13 @@ async def fetch_source(session: aiohttp.ClientSession, src: Source, timeout: int
         sub_urls = []
         for line in text.splitlines():
             line = line.strip()
-            if line and "://" in line and not line.startswith("#"):
-                sub_urls.append(line)
+            if not line or line.startswith("#") or "://" not in line:
+                continue
+            err = validate_fetch_url(line)
+            if err:
+                logger.warning("skip unsafe list url %s: %s", line[:120], err)
+                continue
+            sub_urls.append(line)
         # 递归抓取（限制深度为 1），并发限制避免 list 源被慢 URL 串行拖垮。
         list_sem = asyncio.Semaphore(10)
 
@@ -171,7 +272,7 @@ async def fetch_all(sources: list[Source], concurrency: int = 30, timeout: int =
     §3.3 — 加 overall_timeout 防止单源 hang 住整批, 默认 120s 总上限
     """
     sem = asyncio.Semaphore(concurrency)
-    connector = aiohttp.TCPConnector(limit=concurrency * 2)
+    connector = aiohttp.TCPConnector(limit=concurrency * 2, resolver=SsrfBlockingResolver())
     headers = {
         "User-Agent": "ClashforWindows/0.20.39 (clash-meta)",
         "Accept": "*/*",

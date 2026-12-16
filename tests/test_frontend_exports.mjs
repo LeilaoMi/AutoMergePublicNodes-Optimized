@@ -584,3 +584,11 @@ test("index.html 零可导出节点阻止空导出并使用实际导出数", () 
   const skipMsgs = index.match(/st\.skipped/g) || [];
   assert.ok(skipMsgs.length >= 3);
 });
+
+test("index.html 使用本地 vendor js-yaml，不再依赖 esm.sh", async () => {
+  const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
+  assert.ok(index.includes("./vendor/js-yaml.mjs"));
+  assert.ok(!index.includes("esm.sh"));
+  const mod = await import("../docs/vendor/js-yaml.mjs");
+  assert.deepEqual(mod.default.load("a: 1\nb: [x, y]\n"), { a: 1, b: ["x", "y"] });
+});

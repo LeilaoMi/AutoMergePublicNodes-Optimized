@@ -398,9 +398,11 @@ class RegressionTests(unittest.TestCase):
             async def wait_closed(self):
                 pass
 
+        ip_map = {"slow.example": "192.0.2.2", "bad.example": "192.0.2.3", "fast.example": "192.0.2.1"}
+
         async def fake_open_connection(host, port):
-            await asyncio.sleep(0.02 if host == "slow.example" else 0.01)
-            if host == "bad.example":
+            await asyncio.sleep(0.02 if host == "192.0.2.2" else 0.01)
+            if host == "192.0.2.3":
                 raise OSError("connection failed")
             return object(), FakeWriter()
 
@@ -411,11 +413,11 @@ class RegressionTests(unittest.TestCase):
         ]
         errors = {}
 
-        async def fake_resolve_and_check(server, port, timeout):
-            return False  # 测试用假域名，跳过真实 DNS 解析
+        async def fake_resolve_safe(server, port, timeout):
+            return "ok", [ip_map[server]]
 
         with patch("asyncio.open_connection", fake_open_connection), \
-             patch("main._resolve_and_check_ssrf", fake_resolve_and_check):
+             patch("main._resolve_safe_ips", fake_resolve_safe):
             results = asyncio.run(m.tcp_check_batch(nodes, concurrency=2, timeout=1, error_counts=errors))
         self.assertEqual([n.tag for n, _ in results], ["fast", "slow"])
         self.assertEqual(errors.get("OSError"), 1)

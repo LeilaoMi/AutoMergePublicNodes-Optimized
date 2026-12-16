@@ -19,6 +19,12 @@ on:
 permissions:
   contents: read
 
+env:
+  SINGBOX_VERSION: v1.14.9
+  SINGBOX_SHA256: 24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33
+  MIHOMO_VERSION: v1.19.35
+  MIHOMO_SHA256: 1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -38,19 +44,22 @@ jobs:
           pip install --require-hashes --only-binary=":all:" -r requirements.txt
           pip install --only-binary=":all:" "ruff==0.17.7" "basedpyright==1.40.2"
 
-      - name: Download sing-box 1.14.9
+      - name: Download sing-box (pinned + SHA256)
         run: |
           set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-linux-amd64.tar.gz"
+          VER="${SINGBOX_VERSION#v}"
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/${SINGBOX_VERSION}/sing-box-${VER}-linux-amd64.tar.gz"
+          echo "${SINGBOX_SHA256}  sb.tar.gz" | sha256sum -c -
           tar -xzf sb.tar.gz
-          mv sing-box-1.14.9-linux-amd64/sing-box ./sing-box
+          mv "sing-box-${VER}-linux-amd64/sing-box" ./sing-box
           chmod +x ./sing-box
           ./sing-box version | head -1
 
-      - name: Download mihomo 1.19.35
+      - name: Download mihomo (pinned + SHA256)
         run: |
           set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -fsSL -L -o mihomo.gz "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-v1.19.35.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o mihomo.gz "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-${MIHOMO_VERSION}.gz"
+          echo "${MIHOMO_SHA256}  mihomo.gz" | sha256sum -c -
           gunzip -c mihomo.gz > ./mihomo
           chmod +x ./mihomo
           ./mihomo -v | head -1

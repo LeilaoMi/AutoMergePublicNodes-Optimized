@@ -106,19 +106,49 @@ def count_existing_urls(output_dir: str, prefix: str) -> int:
 def should_preserve_previous_output(new_count: int, previous_count: int, min_retain_ratio: float) -> bool:
     if previous_count <= 0 or min_retain_ratio <= 0:
         return False
-    return new_count < int(previous_count * min_retain_ratio)
+    return new_count < previous_count * min_retain_ratio
 
 
-async def _resolve_and_check_ssrf(server: str, port: int, timeout: float) -> bool:
-    """解析域名并检查是否命中 SSRF。返回 True=应拦截。抽成独立函数以便测试 mock。"""
+def decide_output_action(
+    proposed_count: int,
+    previous_count: int,
+    min_retain_ratio: float,
+    preserved_streak: int,
+    *,
+    china_check_failed: bool = False,
+    degraded_mode: bool = False,
+) -> tuple[str, str | None]:
+    """决定 verified/global 本轮写入策略：write / preserve / empty。"""
+    if degraded_mode:
+        return ("preserve", "degraded_mode") if previous_count > 0 else ("empty", "degraded_mode")
+    if china_check_failed:
+        return ("preserve", "china_check_failed") if previous_count > 0 else ("empty", "china_check_failed")
+    if previous_count > 0 and preserved_streak < MAX_PRESERVED_STREAK and should_preserve_previous_output(
+        proposed_count, previous_count, min_retain_ratio
+    ):
+        return "preserve", "min_retain_ratio"
+    return "write", None
+
+
+async def _resolve_safe_ips(server: str, port: int, timeout: float) -> tuple[str, list[str]]:
+    """解析一次并返回可连接 IP；status 为 ok/ssrf/error，后续直接连 IP 避免二次解析窗口。"""
     try:
         infos = await asyncio.wait_for(
-            asyncio.get_event_loop().getaddrinfo(
+            asyncio.get_running_loop().getaddrinfo(
                 server, port, type=socket.SOCK_STREAM),
             timeout=timeout)
     except Exception:
-        return False  # 解析失败交给 open_connection 处理，不在此拦截
-    return any(is_ssrf_target(info[4][0]) for info in infos)
+        return "error", []
+    ips: list[str] = []
+    for info in infos:
+        ip = str(info[4][0])
+        if is_ssrf_target(ip):
+            return "ssrf", []
+        if ip not in ips:
+            ips.append(ip)
+    if not ips:
+        return "error", []
+    return "ok", ips
 
 
 async def tcp_check_batch(
@@ -147,15 +177,29 @@ async def tcp_check_batch(
             t0 = time.perf_counter()
             writer = None
             try:
-                # SSRF 纵深防御：域名先解析，对每个解析出的 IP 跑 is_ssrf_target。
-                # filter_ssrf 只拦字面 IP，恶意域名 DNS 到内网 IP 会绕过它。
-                if await _resolve_and_check_ssrf(n.server, n.server_port, timeout):
+                # SSRF 纵深防御：只解析一次并校验全部 IP，然后直接连接已校验的 IP，
+                # 消除先 getaddrinfo 再 open_connection 二次解析的 DNS rebinding 时间窗。
+                status, ips = await _resolve_safe_ips(n.server, n.server_port, timeout)
+                if status == "ssrf":
                     errors["SSRFBlocked"] = errors.get("SSRFBlocked", 0) + 1
                     continue
-                fut = asyncio.open_connection(n.server, n.server_port)
-                _, writer = await asyncio.wait_for(fut, timeout=timeout)
-                lat_ms = (time.perf_counter() - t0) * 1000
-                ok.append((n, lat_ms))
+                if status != "ok":
+                    errors["ResolutionError"] = errors.get("ResolutionError", 0) + 1
+                    continue
+                last_exc: Exception | None = None
+                for ip in ips:
+                    try:
+                        fut = asyncio.open_connection(ip, n.server_port)
+                        _, writer = await asyncio.wait_for(fut, timeout=timeout)
+                        lat_ms = (time.perf_counter() - t0) * 1000
+                        ok.append((n, lat_ms))
+                        last_exc = None
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                if last_exc is not None:
+                    key = type(last_exc).__name__
+                    errors[key] = errors.get(key, 0) + 1
             except Exception as exc:
                 key = type(exc).__name__
                 errors[key] = errors.get(key, 0) + 1
@@ -185,10 +229,14 @@ async def run(args):
 
     # 1) 加载订阅源
     sources = load_sources(args.sources)
+    enabled_sources = [s for s in sources if s.enabled]
     scoring_rules_path = getattr(args, "scoring_rules", "config/scoring.yaml")
     scoring_config = load_scoring_config(scoring_rules_path)
     protocol_rates, source_rates = load_historical_pass_rates(args.output_dir)
-    print(f"[1/6] 加载 {len(sources)} 个订阅源")
+    if len(enabled_sources) != len(sources):
+        print(f"[1/6] 加载 {len(sources)} 个订阅源（启用 {len(enabled_sources)} 个）")
+    else:
+        print(f"[1/6] 加载 {len(sources)} 个订阅源")
     if protocol_rates or source_rates:
         print(f"      历史通过率: {len(source_rates)} 个源, {len(protocol_rates)} 个协议")
 
@@ -328,6 +376,7 @@ async def run(args):
     cn_block_retry_results = []
     cn_block_retry_valid: list[tuple] = []
     real_test_passed = False
+    real_ok_count = 0
     if args.real_test and nodes:
         from core.tester import SingBoxTester
         print(f"[5/6] sing-box 真实代理测试（并发 {args.test_concurrency}）...")
@@ -378,6 +427,7 @@ async def run(args):
         scored_valid.sort(key=lambda x: (-x[3], x[1]))
         valid = [(n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid]
         real_test_passed = bool(valid)
+        real_ok_count = len(valid)
         # E2 回测数据：记录每轮的完整打分明细，供权重调优分析
         try:
             import json as _json
@@ -560,59 +610,70 @@ async def run(args):
     previous_verified = count_existing_urls(args.output_dir, "verified")
     proposed_verified = len([n for n in final_nodes if n])
     verified_streak = previous_preserved_streak(args.output_dir, "verified")
-    if verified_streak < MAX_PRESERVED_STREAK and (
-        (china_check_failed and previous_verified > 0)
-        or should_preserve_previous_output(proposed_verified, previous_verified, args.min_retain_ratio)
-    ):
+    verified_action, verified_reason = decide_output_action(
+        proposed_verified, previous_verified, args.min_retain_ratio, verified_streak,
+        china_check_failed=china_check_failed, degraded_mode=degraded_mode,
+    )
+    if verified_action == "preserve":
         n_top = previous_verified
         output_guard["verified"] = {
             "preserved": True,
             "preserved_streak": verified_streak + 1,
-            "reason": "china_check_failed" if china_check_failed else "min_retain_ratio",
+            "reason": verified_reason,
             "previous_count": previous_verified,
             "proposed_count": proposed_verified,
             "min_retain_ratio": args.min_retain_ratio,
         }
-        print(f"      verified.* 保留上一轮: {previous_verified}（本轮 {proposed_verified} 低于阈值）")
+        print(f"      verified.* 保留上一轮: {previous_verified}（原因: {verified_reason}，本轮候选 {proposed_verified}）")
     else:
+        verified_nodes = [] if verified_action == "empty" else final_nodes
         _w0 = time.time()
-        n_top = write_outputs(final_nodes, args.output_dir, prefix="verified", repo_path=args.repo, branch=args.branch)
+        n_top = write_outputs(verified_nodes, args.output_dir, prefix="verified", repo_path=args.repo, branch=args.branch)
         # P0: 分块输出 (verified)
-        write_chunked_outputs(final_nodes, args.output_dir, prefix="verified",
+        write_chunked_outputs(verified_nodes, args.output_dir, prefix="verified",
                              repo_path=args.repo, branch=args.branch, chunk_size=100)
         # P1: 协议分文件输出 (verified)
         stage_durations["write_verified"] = round(time.time() - _w0, 1)
-        write_protocol_outputs(final_nodes, args.output_dir, prefix="verified",
+        write_protocol_outputs(verified_nodes, args.output_dir, prefix="verified",
                               repo_path=args.repo, branch=args.branch)
         output_guard["verified"] = {"preserved": False, "previous_count": previous_verified, "proposed_count": n_top}
+        if verified_reason:
+            output_guard["verified"]["reason"] = verified_reason
 
     if args.global_output:
         previous_global = count_existing_urls(args.output_dir, "global")
         proposed_global = len([n for n in global_nodes if n])
         global_streak = previous_preserved_streak(args.output_dir, "global")
-        if global_streak < MAX_PRESERVED_STREAK and should_preserve_previous_output(
-                proposed_global, previous_global, args.min_retain_ratio):
+        global_action, global_reason = decide_output_action(
+            proposed_global, previous_global, args.min_retain_ratio, global_streak,
+            degraded_mode=degraded_mode,
+        )
+        if global_action == "preserve":
             n_global = previous_global
             output_guard["global"] = {
                 "preserved": True,
                 "preserved_streak": global_streak + 1,
+                "reason": global_reason,
                 "previous_count": previous_global,
                 "proposed_count": proposed_global,
                 "min_retain_ratio": args.min_retain_ratio,
             }
-            print(f"      global.* 保留上一轮: {previous_global}（本轮 {proposed_global} 低于阈值）")
+            print(f"      global.* 保留上一轮: {previous_global}（原因: {global_reason}，本轮候选 {proposed_global}）")
         else:
+            global_nodes_to_write = [] if global_action == "empty" else global_nodes
             _w0 = time.time()
-            n_global = write_outputs(global_nodes, args.output_dir, prefix="global", repo_path=args.repo, branch=args.branch)
+            n_global = write_outputs(global_nodes_to_write, args.output_dir, prefix="global", repo_path=args.repo, branch=args.branch)
             # P0: 分块输出 (global)
-            write_chunked_outputs(global_nodes, args.output_dir, prefix="global",
+            write_chunked_outputs(global_nodes_to_write, args.output_dir, prefix="global",
                                  repo_path=args.repo, branch=args.branch, chunk_size=100)
             # P1: 协议分文件输出 (global)
-            write_protocol_outputs(global_nodes, args.output_dir, prefix="global",
+            write_protocol_outputs(global_nodes_to_write, args.output_dir, prefix="global",
                                   repo_path=args.repo, branch=args.branch)
             # 按地区分文件（基于 global，覆盖面更大）
-            write_region_outputs(global_nodes, args.output_dir)
+            write_region_outputs(global_nodes_to_write, args.output_dir)
             output_guard["global"] = {"preserved": False, "previous_count": previous_global, "proposed_count": n_global}
+            if global_reason:
+                output_guard["global"]["reason"] = global_reason
     else:
         n_global = 0
     # 同时生成全量备份(未测速,供客户端再测)
@@ -637,7 +698,7 @@ async def run(args):
     print(f"│  • 去重后:    {len(set(nd.fingerprint() for nd in all_nodes)):>6}")
     print(f"│  • TCP 可达:  {len(nodes):>6}")
     print(f"│  • 探活通过:  {nodes_after_probe:>6}")
-    print(f"│  • 真实可用:  {len(valid):>6}")
+    print(f"│  • 真实可用:  {real_ok_count:>6}")
     print(f"│  • 国内可达:  {china_reachable_count:>6}")
     print(f"│  • Verified:  {n_top:>6}")
     if args.global_output:
@@ -667,14 +728,15 @@ async def run(args):
         "duration_sec": round(elapsed, 1),
         "degraded_mode": degraded_mode,
         "stage_durations": stage_durations,
-        "sources_total": len(sources),
+        "sources_total": len(enabled_sources),
+        "sources_disabled": len(sources) - len(enabled_sources),
         "sources_healthy": healthy,
         "nodes_raw": total_raw,
         "nodes_dedup": len(set(nd.fingerprint() for nd in all_nodes)),
         "nodes_tcp_ok": nodes_before_probe,
         "nodes_tcp_reachable": nodes_tcp_reachable if args.tcp_check else len(nodes),
         "nodes_probe_ok": nodes_after_probe,
-        "nodes_real_ok": len(overseas_valid),
+        "nodes_real_ok": real_ok_count,
         "nodes_china_reachable": china_reachable_count,
         "nodes_china_unreachable": china_unreachable_count,
         "nodes_china_unknown": china_unknown_count,
@@ -751,7 +813,7 @@ async def run(args):
         print("      README 状态区已更新")
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser()
     p.add_argument("--sources", default="config/sources.yaml")
     p.add_argument("--output-dir", default="output")
@@ -794,15 +856,19 @@ def main():
                    help="真实测试最低延迟阈值(ms)，低于此值视为可疑；设为 0 可关闭")
     p.add_argument("--global-output", action=argparse.BooleanOptionalAction, default=True,
                    help="额外生成 global.*：严格 verified + 仅跳过 cn-block 复测通过的节点")
-    p.add_argument("--min-retain-ratio", type=float, default=0.7,
-                   help="verified/global 本轮数量低于上一轮该比例时保留上一轮输出；设为 0 可关闭")
+    p.add_argument("--min-retain-ratio", type=float, default=0.5,
+                   help="verified/global 本轮数量低于上一轮该比例时保留上一轮输出；设为 0 可关闭（默认 0.5）")
     p.add_argument("--all-output-mode", choices=("full", "light"), default=os.environ.get("AUTONODES_ALL_OUTPUT_MODE", "full"),
                    help="all.* 输出模式: full=全格式兼容旧 URL; light=只保留 txt/urls/converter, 降低大文件成本")
     p.add_argument("--repo", default="LeilaoMi/AutoMergePublicNodes-Optimized",
                    help="用于生成 jsDelivr 订阅转换链接的 owner/repo")
     p.add_argument("--branch", default=os.environ.get("AUTONODES_BRANCH", "main"),
                    help="用于生成 jsDelivr 订阅转换链接的分支名 (默认 main; CI 传入 ${{ github.event.repository.default_branch }})")
+    return p
 
+
+def main():
+    p = build_parser()
     args = p.parse_args()
 
     # 参数验证
