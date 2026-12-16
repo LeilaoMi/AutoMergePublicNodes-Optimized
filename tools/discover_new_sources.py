@@ -15,11 +15,12 @@ import argparse
 import asyncio
 import json
 import os
+import socket
 import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
@@ -58,6 +59,7 @@ from core.discovery import (
     url_rejection_reason,
 )
 from core.fetcher import fetch_text_validated
+from core.filtering import is_ssrf_target
 from core.parser import Node, parse_content
 from core.tester import SingBoxTester
 from tools.validate_config import validate_sources
@@ -78,6 +80,9 @@ LOG_PATH = Path("output/source_discovery_log.json")
 REPORT_PATH = Path("output/source_discovery_report.json")
 POOL_CANDIDATES = (Path("output/all.urls"), Path("output/global.urls"))
 
+# 池子按行切片解析，单片远小于 parser.MAX_PARSE_BYTES（10MB）的截断阈值
+POOL_CHUNK_CHARS = 1_000_000
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -95,6 +100,7 @@ class Evaluation:
     new_nodes: int = 0
     sample_size: int = 0
     sample_passed: int = 0
+    ssrf_blocked: int = 0
     duration: float = 0.0
 
     def as_record(self) -> dict[str, Any]:
@@ -107,6 +113,7 @@ class Evaluation:
             "new_nodes": self.new_nodes,
             "sample": self.sample_size,
             "passed": self.sample_passed,
+            "ssrf_blocked": self.ssrf_blocked,
         }
 
 
@@ -138,19 +145,40 @@ class DiscoveryContext:
 
 
 def load_pool_fingerprints(paths: Sequence[Path]) -> set[str]:
+    """读池子快照的全部节点指纹。
+
+    `parse_content()` 对超过 10MB 的输入会截断，而池子只会越长越大；这里按行边界
+    切片后再解析，保证整份快照都被覆盖，不会把池子里的尾部节点误当成净新增。
+    """
     fingerprints: set[str] = set()
     for path in paths:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        fingerprints.update(node.fingerprint() for node in parse_content(text))
+        for chunk in _split_lines(text, POOL_CHUNK_CHARS):
+            fingerprints.update(node.fingerprint() for node in parse_content(chunk))
     return fingerprints
 
 
+def _split_lines(text: str, limit: int) -> Iterator[str]:
+    start = 0
+    while start < len(text):
+        end = min(start + limit, len(text))
+        if end < len(text):
+            cut = text.rfind("\n", start, end)
+            if cut > start:
+                end = cut + 1
+        yield text[start:end]
+        start = end
+
+
 def resolve_pool_paths() -> list[Path]:
-    """池子快照：优先线上全量池，其次仓库内的 verified 池。"""
-    return [path for path in POOL_CANDIDATES if path.is_file()]
+    """池子快照：优先线上全量池 output/all.urls，没有才退到仓库内的 verified 池。"""
+    for path in POOL_CANDIDATES:
+        if path.is_file():
+            return [path]
+    return []
 
 
 def prepare_context(
@@ -170,16 +198,23 @@ def prepare_context(
         raise DiscoveryError(f"{config_path} 里没有可解析的 sources 列表")
     current_urls = extract_source_urls(config_text)
     disabled_urls = disabled_source_urls(config_text)
+    errors_before = len(client.errors)
     history_texts: list[str] = []
     for sha in client.list_file_commits(repo, repo_config_path, history_commits):
         text = client.file_text(repo, repo_config_path, sha)
         if text:
             history_texts.append(text)
+    if len(client.errors) > errors_before:
+        # 历史读不全就不能确认哪些 URL 被移除过，宁可本轮不写，也不把死源捡回来
+        raise DiscoveryError(
+            f"历史黑名单读取失败（{client.errors[errors_before]}），本轮不入库；"
+            "请等下次定时运行重试"
+        )
     removed_urls = historical_removed_urls(history_texts, config_text)
     pool_paths = resolve_pool_paths()
     pool_fingerprints = load_pool_fingerprints(pool_paths)
     if not pool_fingerprints:
-        checked = ", ".join(str(path) for path in pool_paths) or "（未指定也未找到默认路径）"
+        checked = ", ".join(str(path) for path in pool_paths) or "output/all.urls、output/global.urls 都不存在"
         raise DiscoveryError(f"没有可用的池子快照，净新增门槛无法判定：{checked}")
     if not any(path.name == "all.urls" for path in pool_paths):
         print(
@@ -290,6 +325,29 @@ def collect_candidates(
 # 单个候选的判定
 # ============================================================
 
+async def _drop_internal_hosts(nodes: Sequence[Node], timeout: float = 3.0) -> tuple[list[Node], int]:
+    """域名节点先解析一遍：解析到私网/保留地址的一律不测。
+
+    `filter_ssrf` 只拦 IP 字面量；如果恶意源把 server 写成解析到 127.0.0.1 的域名，
+    sing-box 仍会向内网发起连接，所以抽样后再做一次解析层校验（与主流水线的
+    `_resolve_safe_ips` 同一口径）。解析失败等同于不可用，不送测。
+    """
+
+    async def _safe(node: Node) -> bool:
+        try:
+            infos = await asyncio.wait_for(
+                asyncio.get_running_loop().getaddrinfo(node.server, node.server_port, type=socket.SOCK_STREAM),
+                timeout=timeout,
+            )
+        except Exception:
+            return False
+        return bool(infos) and not any(is_ssrf_target(str(info[4][0])) for info in infos)
+
+    flags = await asyncio.gather(*[_safe(node) for node in nodes])
+    kept = [node for node, ok in zip(nodes, flags, strict=True) if ok]
+    return kept, len(nodes) - len(kept)
+
+
 async def evaluate_candidate(
     candidate: Candidate,
     deps: DiscoveryDeps,
@@ -313,16 +371,19 @@ async def evaluate_candidate(
     reason, assessment = assess_nodes(text, pool_fingerprints, policy)
     evaluation.parsed = assessment.parsed
     evaluation.new_nodes = assessment.new_nodes
+    evaluation.ssrf_blocked = assessment.ssrf_blocked
     if reason:
         evaluation.reason = reason
         evaluation.duration = time.monotonic() - started
         return evaluation
 
-    sample = select_sample(assessment.unique_nodes, policy.sample_size)
-    flags = await deps.test_nodes(sample)
+    sample, internal = await _drop_internal_hosts(select_sample(assessment.unique_nodes, policy.sample_size))
+    evaluation.ssrf_blocked += internal
     evaluation.sample_size = len(sample)
-    evaluation.sample_passed = sum(1 for flag in list(flags)[: len(sample)] if flag)
-    evaluation.reason = connectivity_rejection(evaluation.sample_passed, len(sample), policy)
+    if sample:
+        flags = await deps.test_nodes(sample)
+        evaluation.sample_passed = sum(1 for flag in list(flags)[: len(sample)] if flag)
+    evaluation.reason = connectivity_rejection(evaluation.sample_passed, evaluation.sample_size, policy)
     evaluation.duration = time.monotonic() - started
     return evaluation
 
@@ -420,7 +481,11 @@ def build_log_record(
     }
 
 
-async def run_discovery(args: argparse.Namespace, deps: DiscoveryDeps) -> dict[str, Any]:
+async def run_discovery(
+    args: argparse.Namespace,
+    deps: DiscoveryDeps,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     started = time.monotonic()
     policy = DiscoveryPolicy(
         max_candidates=args.max_candidates,
@@ -428,7 +493,7 @@ async def run_discovery(args: argparse.Namespace, deps: DiscoveryDeps) -> dict[s
         sample_size=args.sample_size,
         max_active_sources=args.max_active_sources,
     )
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     today = args.today or datetime.now(CST).date()
     context = prepare_context(
         deps.client,

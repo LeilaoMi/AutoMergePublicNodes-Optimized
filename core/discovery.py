@@ -28,6 +28,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 
 import yaml
 
+from core.filtering import filter_ssrf
 from core.parser import Node, parse_content
 from core.sampling import protocol_priority
 
@@ -160,18 +161,23 @@ def repo_rejection_reason(repo: RepoInfo, now: datetime, policy: DiscoveryPolicy
 # ============================================================
 
 def normalize_source_url(url: str) -> str:
-    """去重用的归一化形式：小写 scheme/host、去掉 userinfo 与 fragment。"""
+    """去重用的归一化形式：小写 scheme/host、去掉 userinfo 与 fragment。
+
+    非法端口（如 `:bad`）在这里不能抛异常：调用方会先归一化再判白名单，
+    一条带坏端口的 README 链接不应该让整轮发现中断。
+    """
     raw = url.strip()
     if not raw:
         return ""
     try:
         parts = urlsplit(raw)
+        port = parts.port
     except ValueError:
         return raw
     host = (parts.hostname or "").lower().rstrip(".")
     if not host:
         return raw
-    netloc = host if parts.port is None else f"{host}:{parts.port}"
+    netloc = host if port is None else f"{host}:{port}"
     query = f"?{parts.query}" if parts.query else ""
     return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
 
@@ -214,6 +220,10 @@ def url_rejection_reason(url: str) -> str | None:
         return "url-path-too-shallow"
     if any(not segment.isascii() for segment in segments):
         return "url-non-ascii-path"
+    # fetcher.Source.resolved_url 把含 % 的 URL 当作日期模板交给 strftime，
+    # 百分号编码的路径写入配置后会被改写成另一个地址，所以试抓前直接拒掉
+    if "%" in parts.path:
+        return "url-encoded-path"
     return None
 
 
@@ -327,6 +337,7 @@ def unique_source_name(name: str, taken: set[str]) -> str:
 class NodeAssessment:
     parsed: int
     duplicate: int
+    ssrf_blocked: int
     unique_nodes: tuple[Node, ...]
 
     @property
@@ -335,17 +346,23 @@ class NodeAssessment:
 
 
 def assess_nodes(text: str, pool_fingerprints: set[str], policy: DiscoveryPolicy) -> tuple[str | None, NodeAssessment]:
-    """解析订阅内容并对照现有池子算净新增。"""
+    """解析订阅内容，剔除私网节点后对照现有池子算净新增。"""
     nodes = parse_content(text)
+    usable, ssrf_blocked = filter_ssrf(nodes)
     unique: list[Node] = []
     seen: set[str] = set()
-    for node in nodes:
+    for node in usable:
         fingerprint = node.fingerprint()
         if fingerprint in pool_fingerprints or fingerprint in seen:
             continue
         seen.add(fingerprint)
         unique.append(node)
-    assessment = NodeAssessment(parsed=len(nodes), duplicate=len(nodes) - len(unique), unique_nodes=tuple(unique))
+    assessment = NodeAssessment(
+        parsed=len(nodes),
+        duplicate=len(usable) - len(unique),
+        ssrf_blocked=ssrf_blocked,
+        unique_nodes=tuple(unique),
+    )
     if len(nodes) < policy.min_parsed_nodes:
         return f"too-few-nodes:{len(nodes)}<{policy.min_parsed_nodes}", assessment
     if len(unique) < policy.min_new_nodes:
@@ -575,16 +592,20 @@ class GitHubClient:
             self.errors.append(f"transport-error:{type(exc).__name__}")
             return 0, b""
 
-    def _get_json(self, path: str) -> Any | None:
+    def _get_json_or_error(self, path: str) -> tuple[Any | None, str | None]:
         status, body = self._transport(f"https://api.github.com{path}")
         if status != 200:
-            self.errors.append(f"http-{status}:{path}")
-            return None
+            return None, f"http-{status}:{path}"
         try:
-            return json.loads(body)
+            return json.loads(body), None
         except (json.JSONDecodeError, UnicodeDecodeError):
-            self.errors.append(f"bad-json:{path}")
-            return None
+            return None, f"bad-json:{path}"
+
+    def _get_json(self, path: str) -> Any | None:
+        payload, error = self._get_json_or_error(path)
+        if error:
+            self.errors.append(error)
+        return payload
 
     def search_repositories(self, query: str, per_page: int = 10) -> list[RepoInfo]:
         params = urlencode({"q": query, "sort": "updated", "order": "desc", "per_page": per_page})
@@ -640,13 +661,23 @@ class GitHubClient:
         return shas[:limit]
 
     def file_text(self, full_name: str, path: str, ref: str) -> str | None:
-        payload = self._get_json(f"/repos/{full_name}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}")
+        """取某个提交里的文件；该提交里文件不存在（404）返回 None 且不计错误，其余失败计入 errors。"""
+        payload, error = self._get_json_or_error(
+            f"/repos/{full_name}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}"
+        )
+        if error:
+            if not error.startswith("http-404:"):
+                self.errors.append(error)
+            return None
         if not isinstance(payload, dict):
+            self.errors.append(f"unexpected-payload:{path}")
             return None
         content = payload.get("content")
         if payload.get("encoding") != "base64" or not isinstance(content, str):
+            self.errors.append(f"unexpected-encoding:{path}")
             return None
         try:
             return base64.b64decode(content).decode("utf-8", errors="replace")
         except (ValueError, TypeError):
+            self.errors.append(f"bad-base64:{path}")
             return None

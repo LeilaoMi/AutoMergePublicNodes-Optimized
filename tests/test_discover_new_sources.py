@@ -91,7 +91,7 @@ def _node_text(count: int, offset: int = 0) -> str:
     lines = []
     for index in range(offset, offset + count):
         lines.append(
-            f"vless://00000000-0000-0000-0000-{index:012d}@198.51.100.{(index % 250) + 1}:443"
+            f"vless://00000000-0000-0000-0000-{index:012d}@1.2.3.{(index % 250) + 1}:443"
             f"?encryption=none&security=tls&sni=example.com#node-{index}"
         )
     return "\n".join(lines)
@@ -233,6 +233,21 @@ class UrlGateTests(unittest.TestCase):
             "https://raw.githubusercontent.com/Owner/Repo/main/sub.txt",
         )
 
+    def test_normalize_tolerates_bad_port(self):
+        # README 里一条带坏端口的链接不能把整轮发现搞崩
+        self.assertEqual(
+            normalize_source_url("https://raw.githubusercontent.com:bad/o/r/main/sub.txt"),
+            "https://raw.githubusercontent.com:bad/o/r/main/sub.txt",
+        )
+        self.assertEqual(url_rejection_reason("https://raw.githubusercontent.com:bad/o/r/main/sub.txt"), "url-invalid")
+
+    def test_rejects_percent_encoded_path(self):
+        # fetcher.Source.resolved_url 会把含 % 的 URL 当日期模板交给 strftime
+        self.assertEqual(
+            url_rejection_reason("https://raw.githubusercontent.com/o/r/main/dir%20with%20space/sub.txt"),
+            "url-encoded-path",
+        )
+
     def test_extract_whitelisted_urls_filters_and_dedupes(self):
         text = (
             "see https://raw.githubusercontent.com/owner/repo/main/sub.txt).\n"
@@ -340,6 +355,20 @@ class NodeGateTests(unittest.TestCase):
         reason, assessment = assess_nodes("", set(), POLICY)
         self.assertEqual(reason, "too-few-nodes:0<15")
         self.assertEqual(assessment.parsed, 0)
+
+    def test_private_ip_nodes_are_not_counted_as_new(self):
+        # 10 个私网/云元数据地址节点 + 5 个公网节点：净新增只能算 5
+        private = "\n".join(
+            f"vless://00000000-0000-0000-0000-{index:012d}@10.0.0.{index + 1}:443?encryption=none&security=tls#p{index}"
+            for index in range(10)
+        )
+        metadata = "vless://00000000-0000-0000-0000-000000009999@169.254.169.254:80?encryption=none#meta"
+        text = private + "\n" + metadata + "\n" + _node_text(5, offset=700)
+        reason, assessment = assess_nodes(text, set(), POLICY)
+        self.assertEqual(assessment.parsed, 16)
+        self.assertEqual(assessment.ssrf_blocked, 11)
+        self.assertEqual(assessment.new_nodes, 5)
+        self.assertEqual(reason, "too-few-net-new-nodes:5<10")
 
     def test_select_sample_spreads_protocols(self):
         nodes = parse_content(_node_text(30))
@@ -484,7 +513,7 @@ class DiscoveryLogTests(unittest.TestCase):
         self.assertEqual(payload, {"runs": [{"run": 1}]})
 
 
-def _transport(routes: list[tuple[str, Any]]) -> Any:
+def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
     """按前缀匹配的假 transport；payload 可以是值或 url -> 值的函数。"""
 
     def _handler(url: str) -> tuple[int, bytes]:
@@ -492,7 +521,7 @@ def _transport(routes: list[tuple[str, Any]]) -> Any:
             if prefix in url:
                 body = payload(url) if callable(payload) else payload
                 if body is None:
-                    return 404, b'{"message":"Not Found"}'
+                    return default_status, b'{"message":"error"}'
                 return 200, json.dumps(body).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
@@ -556,6 +585,16 @@ class GitHubClientTests(unittest.TestCase):
     def test_file_text_rejects_non_base64(self):
         client = GitHubClient(transport=_transport([("/contents/", {"encoding": "none"})]))
         self.assertIsNone(client.file_text("owner/repo", "config/sources.yaml", "sha"))
+
+    def test_file_text_absent_in_commit_is_not_an_error(self):
+        client = GitHubClient(transport=lambda url: (404, b'{"message":"Not Found"}'))
+        self.assertIsNone(client.file_text("owner/repo", "config/sources.yaml", "sha"))
+        self.assertEqual(client.errors, [])
+
+    def test_file_text_server_error_is_recorded(self):
+        client = GitHubClient(transport=lambda url: (500, b"boom"))
+        self.assertIsNone(client.file_text("owner/repo", "config/sources.yaml", "sha"))
+        self.assertTrue(client.errors[0].startswith("http-500"))
 
 
 CONFIG_TEXT = """sources:
@@ -685,8 +724,9 @@ class RunDiscoveryTests(unittest.TestCase):
         return DiscoveryDeps(client=self._client(), fetch_text=_fetch, test_nodes=_test)
 
     def _run(self, args, deps: DiscoveryDeps) -> dict[str, Any]:
+        # 冻结时钟：假仓库的 pushed_at 是 NOW，不注入的话 30 天后会全部变成 repo-stale
         with contextlib.redirect_stdout(io.StringIO()):
-            return asyncio.run(run_discovery(args, deps))
+            return asyncio.run(run_discovery(args, deps, now=NOW))
 
     def test_apply_writes_two_sources_and_log(self):
         report = self._run(self._args("--apply"), self._deps())
@@ -804,6 +844,17 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)
         self.assertEqual(load_pool_fingerprints([self.work / "missing.urls"]), set())
 
+    def test_pool_chunks_cover_whole_snapshot(self):
+        from tools.discover_new_sources import POOL_CHUNK_CHARS, _split_lines
+
+        text = _node_text(40, offset=900)
+        chunks = list(_split_lines(text, 400))
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual("".join(chunks), text)
+        self.assertTrue(all(len(chunk) <= 400 for chunk in chunks))
+        self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)
+        self.assertGreater(POOL_CHUNK_CHARS, 0)
+
     def test_readme_candidate_named_after_target_owner(self):
         from tools.discover_new_sources import _url_leaf, _url_owner
 
@@ -813,6 +864,64 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(_url_owner("https://cdn.jsdelivr.net/gh/someone/repo@main/sub.yaml"), "someone")
         self.assertEqual(_url_owner("https://gist.githubusercontent.com/gistuser/abc/raw/sub.txt"), "gistuser")
         self.assertEqual(_url_leaf("https://raw.githubusercontent.com/o/r/main/all.txt"), "all.txt")
+
+    def test_history_failure_aborts_run(self):
+        deps = self._deps()
+        routes: list[tuple[str, Any]] = [
+            (f"/repos/{self.repo}/commits?", [{"sha": "hist1"}]),
+            (f"/repos/{self.repo}/contents/config/sources.yaml", None),  # None -> 500
+        ]
+        broken = GitHubClient(transport=_transport(routes, default_status=500))
+        with self.assertRaises(DiscoveryError):
+            self._run(self._args("--apply"), DiscoveryDeps(
+                client=broken, fetch_text=deps.fetch_text, test_nodes=deps.test_nodes
+            ))
+        self.assertEqual(self.config.read_text(encoding="utf-8"), CONFIG_TEXT)
+
+    def test_history_commit_without_config_is_tolerated(self):
+        deps = self._deps()
+        routes: list[tuple[str, Any]] = [
+            (f"/repos/{self.repo}/commits?", [{"sha": "hist-missing"}]),
+            ("/search/repositories", lambda url: {"items": [_repo_payload("owner1/repo1")]}),
+            ("/repos/owner1/repo1/git/trees/main", {"tree": [{"path": "sub.txt", "type": "blob", "size": 9000}]}),
+        ]
+        client = GitHubClient(transport=_transport(routes))  # config/sources.yaml -> 404
+        report = self._run(
+            self._args("--apply"),
+            DiscoveryDeps(client=client, fetch_text=deps.fetch_text, test_nodes=deps.test_nodes),
+        )
+        self.assertTrue(report["written"])
+
+    def test_domain_resolving_to_loopback_is_not_tested(self):
+        localhost_nodes = "\n".join(
+            f"vless://00000000-0000-0000-0000-{index:012d}@localhost:443?encryption=none&security=tls#l{index}"
+            for index in range(15)
+        )
+        tested: list[int] = []
+
+        async def _fetch(url: str, timeout: int) -> tuple[bool, str, int]:
+            return True, localhost_nodes, len(localhost_nodes)
+
+        async def _test(nodes) -> list[bool]:
+            tested.append(len(nodes))
+            return [True] * len(nodes)
+
+        from tools.discover_new_sources import Candidate
+
+        evaluation = asyncio.run(
+            evaluate_candidate(
+                Candidate("https://raw.githubusercontent.com/o/r/main/sub.txt", "o/r", "sub.txt", "tree"),
+                DiscoveryDeps(client=GitHubClient(transport=lambda url: (200, b"{}")), fetch_text=_fetch, test_nodes=_test),
+                set(),
+                DiscoveryPolicy(),
+                5,
+            )
+        )
+        self.assertEqual(tested, [])  # 解析到 127.0.0.1，不送测
+        self.assertEqual(evaluation.reason, "no-sample")
+        self.assertEqual(evaluation.sample_size, 0)
+        # 抽了 12 个（默认 sample_size），全部解析到回环地址被剔除
+        self.assertEqual(evaluation.ssrf_blocked, 12)
 
 
 if __name__ == "__main__":
