@@ -11,7 +11,7 @@
 - 池子按行切片解析，不受 `parse_content()` 的 10MB 截断影响，避免把池子尾部已有节点误当净新增。
 - 新增来源带 `discovered: YYYY-MM-DD` 标记，发现记录写入 `output/source_discovery_log.json`（保留最近 30 次）；写盘前必须通过 `tools/validate_config.py`，失败则整轮放弃，不弄脏默认分支。
 - `core/fetcher.py` 新增 `fetch_text_validated()`：复用现有 SSRF 解析与逐跳重定向校验的单 URL 抓取入口。
-- 新增 91 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
+- 新增 92 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
 
 ## 2026-11-04 Clash REALITY 开启 ML-KEM
 

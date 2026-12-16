@@ -840,6 +840,16 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertTrue(str(evaluation.reason).startswith("url-not-https"))
         self.assertEqual(calls, [])
 
+    def test_branch_with_slash_is_skipped(self):
+        from collections import Counter
+
+        from tools.discover_new_sources import _repo_candidates
+
+        stats: Counter[str] = Counter()
+        repo = RepoInfo("owner1/repo1", 10, False, False, NOW - timedelta(days=300), NOW, "feat/x")
+        self.assertEqual(_repo_candidates(self._client(), repo, DiscoveryPolicy(), set(), stats), [])
+        self.assertEqual(stats["branch-with-slash"], 1)
+
     def test_load_pool_fingerprints_enforces_gate_input(self):
         self.assertEqual(len(load_pool_fingerprints([self.pool])), 8)
         self.assertEqual(load_pool_fingerprints([self.work / "missing.urls"]), set())

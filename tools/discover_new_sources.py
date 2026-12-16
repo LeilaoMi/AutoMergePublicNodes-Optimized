@@ -265,6 +265,10 @@ def _repo_candidates(
     stats: Counter[str],
 ) -> list[Candidate]:
     """先看文件树里的订阅文件；一个都没有时退到 README 里的直链。"""
+    if "/" in repo.default_branch:
+        # raw 链接里带斜杠的分支名无法与路径区分，拼出来的 URL 会被白名单当成编码路径拒掉
+        stats["branch-with-slash"] += 1
+        return []
     paths = select_candidate_paths(client.list_tree(repo.full_name, repo.default_branch), max_paths=policy.max_files_per_repo)
     candidates: list[Candidate] = []
     if paths:
