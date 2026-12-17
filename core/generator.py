@@ -25,6 +25,7 @@ from core.parser import (
     parse_clash_document,
     parse_content,
 )
+from core.path_safety import confine_path, confine_prefix
 
 
 class _ClashDumper(yaml.SafeDumper):
@@ -972,10 +973,9 @@ def generate_converter_links(sub_url: str, output_dir: str, prefix: str = "nodes
 
 def _read_url_metadata(output_dir: str, prefix: str) -> list[Node]:
     """读取旧 .urls 里能解析出的节点，用于恢复 YAML 无法表达的字段与真实 insecure 状态。"""
-    path = os.path.join(output_dir, f"{prefix}.urls")
+    path = confine_path(output_dir) / f"{confine_prefix(prefix)}.urls"
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            text = f.read()
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return []
     nodes: list[Node] = []
@@ -1078,18 +1078,20 @@ def regenerate_output_from_yaml(
     branch: str = "main",
 ) -> int:
     """用当前 parser + generator 从保留的 Clash YAML 重新生成一套当前格式产物。"""
-    with open(yaml_path, "r", encoding="utf-8") as f:
-        text = f.read()
+    safe_yaml_path = confine_path(yaml_path, must_exist=True)
+    out_dir = confine_path(output_dir)
+    safe_prefix = confine_prefix(prefix)
+    text = safe_yaml_path.read_text(encoding="utf-8")
     nodes, explicit_insecure = parse_clash_document(text)
     if not nodes:
         # 保留文件理应是 Clash 文档；其余格式退回通用解析，且不当作带标记的新产物
         nodes = parse_content(text)
     if not nodes:
         raise ValueError(f"no nodes parsed from {yaml_path}")
-    _apply_url_metadata(nodes, _read_url_metadata(output_dir, prefix), explicit_insecure)
-    count = write_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)
-    write_chunked_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch, chunk_size=100)
-    write_protocol_outputs(nodes, output_dir, prefix=prefix, repo_path=repo_path, branch=branch)
-    if prefix == "global":
-        write_region_outputs(nodes, output_dir)
+    _apply_url_metadata(nodes, _read_url_metadata(str(out_dir), safe_prefix), explicit_insecure)
+    count = write_outputs(nodes, str(out_dir), prefix=safe_prefix, repo_path=repo_path, branch=branch)
+    write_chunked_outputs(nodes, str(out_dir), prefix=safe_prefix, repo_path=repo_path, branch=branch, chunk_size=100)
+    write_protocol_outputs(nodes, str(out_dir), prefix=safe_prefix, repo_path=repo_path, branch=branch)
+    if safe_prefix == "global":
+        write_region_outputs(nodes, str(out_dir))
     return count

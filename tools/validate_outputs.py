@@ -20,11 +20,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.generator import node_to_url, write_outputs
 from core.parser import Node, header_host, parse_content
+from core.path_safety import UnsafePathError, confine_path, confine_prefix
+
+# 校验命令里允许出现的固定子命令与选项；其余非选项参数一律按路径收口。
+_ALLOWED_COMMAND_TOKENS = frozenset({"-c", "-f", "-d", "-t", "check", "run"})
+
+
+def _confined_command(cmd: list[str]) -> list[str]:
+    """可执行文件与路径参数限定在固定基准目录内，选项只放行代码里的固定集合。"""
+    if not cmd:
+        raise UnsafePathError("空命令")
+    safe = [str(confine_path(cmd[0], must_exist=True, executable=True))]
+    for arg in cmd[1:]:
+        if arg in _ALLOWED_COMMAND_TOKENS:
+            safe.append(arg)
+        elif arg.startswith("-"):
+            raise UnsafePathError(f"不允许的命令选项：{arg}")
+        else:
+            safe.append(str(confine_path(arg, must_exist=True)))
+    return safe
 
 
 def _run(cmd: list[str], timeout: int = 300) -> tuple[int, str]:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        safe_cmd = _confined_command(cmd)
+    except UnsafePathError as exc:
+        return 127, str(exc)
+    try:
+        proc = subprocess.run(safe_cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
         return 127, f"binary not found: {cmd[0]}"
     except subprocess.TimeoutExpired:
@@ -40,8 +63,12 @@ def _tail(text: str, lines: int = 3) -> str:
 def _smoke_run_singbox(sing_box: str, json_path: str, timeout: float = 4.0) -> tuple[bool, str]:
     """实际启动 sing-box，确认出现 started 且没有 FATAL；超时后回收进程。"""
     try:
+        safe_cmd = _confined_command([sing_box, "run", "-c", str(json_path)])
+    except UnsafePathError as exc:
+        return False, str(exc)
+    try:
         proc = subprocess.Popen(
-            [sing_box, "run", "-c", str(json_path)],
+            safe_cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -220,10 +247,15 @@ def validate_prefix(
     expected_nodes: list[Node] | None = None,
 ) -> list[str]:
     errors: list[str] = []
-    json_path = output_dir / f"{prefix}.json"
-    yaml_path = output_dir / f"{prefix}.yaml"
-    urls_path = output_dir / f"{prefix}.urls"
-    txt_path = output_dir / f"{prefix}.txt"
+    out_dir = confine_path(output_dir)
+    safe_prefix = confine_prefix(prefix)
+    sing_box = str(confine_path(sing_box, must_exist=True, executable=True))
+    mihomo = str(confine_path(mihomo, must_exist=True, executable=True))
+    mihomo_home = str(confine_path(mihomo_home, must_exist=True))
+    json_path = out_dir / f"{safe_prefix}.json"
+    yaml_path = out_dir / f"{safe_prefix}.yaml"
+    urls_path = out_dir / f"{safe_prefix}.urls"
+    txt_path = out_dir / f"{safe_prefix}.txt"
 
     if not json_path.exists():
         errors.append(f"{prefix}: missing {json_path.name}")
@@ -251,7 +283,8 @@ def validate_prefix(
     if not urls_path.exists():
         errors.append(f"{prefix}: missing {urls_path.name}")
     else:
-        lines = [line.strip() for line in urls_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        urls_text = urls_path.read_text(encoding="utf-8")
+        lines = [line.strip() for line in urls_text.splitlines() if line.strip()]
         bad: list[str] = []
         parsed_nodes: list[Node] = []
         for line in lines:
@@ -268,7 +301,8 @@ def validate_prefix(
             if expected_nodes is not None:
                 errors.extend(_validate_expected_fields(prefix, expected_nodes, parsed_nodes))
             if txt_path.exists():
-                raw = txt_path.read_text(encoding="utf-8").strip()
+                txt_text = txt_path.read_text(encoding="utf-8")
+                raw = txt_text.strip()
                 try:
                     decoded = base64.b64decode(raw + "=" * ((4 - len(raw) % 4) % 4)).decode("utf-8")
                 except Exception as exc:
@@ -294,14 +328,21 @@ def main() -> int:
     parser.add_argument("--generate-from-clash", default="", help="先用真实 Clash YAML 生成全部前缀再校验")
     args = parser.parse_args()
 
-    output_dir = Path(args.output_dir)
+    try:
+        output_dir = confine_path(args.output_dir)
+        home_path = (confine_path(args.mihomo_home) if args.mihomo_home
+                     else Path(tempfile.mkdtemp(prefix="mihomo-home-")))
+        source = (confine_path(args.generate_from_clash, must_exist=True)
+                  if args.generate_from_clash else None)
+    except UnsafePathError as exc:
+        print(f"invalid path: {exc}", file=sys.stderr)
+        return 1
     output_dir.mkdir(parents=True, exist_ok=True)
-    home = args.mihomo_home or tempfile.mkdtemp(prefix="mihomo-home-")
-    Path(home).mkdir(parents=True, exist_ok=True)
+    home_path.mkdir(parents=True, exist_ok=True)
+    home = str(home_path)
 
     expected_by_prefix: dict[str, list[Node]] = {}
-    if args.generate_from_clash:
-        source = Path(args.generate_from_clash)
+    if source is not None:
         if not source.exists():
             print(f"source not found: {source}", file=sys.stderr)
             return 1
@@ -322,6 +363,12 @@ def main() -> int:
         return 1
     if not Path(mihomo).exists():
         print(f"mihomo binary not found: {args.mihomo}", file=sys.stderr)
+        return 1
+    try:
+        sing_box = str(confine_path(sing_box, must_exist=True, executable=True))
+        mihomo = str(confine_path(mihomo, must_exist=True, executable=True))
+    except UnsafePathError as exc:
+        print(f"invalid binary: {exc}", file=sys.stderr)
         return 1
 
     errors: list[str] = []
