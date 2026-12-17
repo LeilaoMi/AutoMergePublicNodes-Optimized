@@ -38,11 +38,18 @@ class Source:
 
     @property
     def resolved_url(self) -> str:
-        """处理动态 URL（日期模板）"""
-        if "%" not in self.url:
+        """处理动态 URL（日期模板）
+
+        只有 kind="dynamic" 的源把 URL 当模板；其余源的 % 是百分号编码，必须原样保留。
+        """
+        if self.kind != "dynamic" or "%" not in self.url:
             return self.url
         now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
-        return now.strftime(self.url)
+        # strftime 会把 %20（宽度 20）、%B、%E4 当日期指令吃掉，a%20b 会变成 20 宽的 "Dec" 填充。
+        # 编码的规范形式是大写十六进制，先把它们的 % 写成 %%，strftime 再原样还原；
+        # 小写十六进制（%e4）和 %e、%d 这类指令撞车，仍按指令处理，%d01 也照旧展开。
+        protected = PERCENT_ESCAPE_RE.sub(lambda m: "%" + m.group(0), self.url)
+        return now.strftime(protected)
 
 
 @dataclass
@@ -56,6 +63,10 @@ class FetchResult:
 
 
 JSDELIVR_RE = re.compile(r"https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(?:refs/heads/)?([^/]+)/(.+)")
+
+# 百分号编码的规范形式是大写十六进制（RFC 3986 §6.2.2.1）：%20、%2F、%E4%B8%AD。
+# 小写十六进制（%e4）与 %e、%d 这类日期指令写法重叠，不在此列。
+PERCENT_ESCAPE_RE = re.compile(r"%[0-9A-F]{2}")
 
 # §2.6 单源最大下载字节数, 超过直接 reject, 防止恶意源喂大文件吃光内存
 MAX_FETCH_BYTES = 20 * 1024 * 1024
