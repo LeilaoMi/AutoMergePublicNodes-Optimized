@@ -30,13 +30,16 @@ def _beijing_now() -> datetime.datetime:
 
 
 class _BeijingClockMixin(unittest.TestCase):
-    def assert_expands_to(self, expected_for: Callable[[datetime.datetime], str], template: str) -> str:
+    def assert_source_expands_to(self, expected_for: Callable[[datetime.datetime], str], source: Source) -> str:
         """按北京时间展开；跨零点时前后两次取值都算对。"""
         before = expected_for(_beijing_now())
-        actual = Source(url=template, kind="dynamic").resolved_url
+        actual = source.resolved_url
         after = expected_for(_beijing_now())
         self.assertIn(actual, {before, after})
         return str(actual)
+
+    def assert_expands_to(self, expected_for: Callable[[datetime.datetime], str], template: str) -> str:
+        return self.assert_source_expands_to(expected_for, Source(url=template, kind="dynamic"))
 
 
 class NonDynamicPercentUrlTests(unittest.TestCase):
@@ -113,6 +116,10 @@ class DynamicTemplateTests(_BeijingClockMixin):
         actual = self.assert_expands_to(lambda now: f"https://example.com/{now:%Y}/100%25.txt", template)
         self.assertIn("100%25", actual)
 
+    def test_date_directive_followed_by_hex_digit_expands(self) -> None:
+        template = "https://example.com/%Y%m%d01.txt"
+        self.assert_expands_to(lambda now: f"https://example.com/{now:%Y%m%d}01.txt", template)
+
     def test_dynamic_source_without_date_directive_is_unchanged(self) -> None:
         url = "https://example.com/a%20b.txt"
         self.assertEqual(Source(url=url, kind="dynamic").resolved_url, url)
@@ -139,12 +146,13 @@ class LoadSourcesKindTests(_BeijingClockMixin):
             path.write_text(yaml.safe_dump(config), encoding="utf-8")
             sources = {src.name: src for src in load_sources(str(path))}
 
+        self.assertEqual(sources["encoded"].kind, "url")
         self.assertEqual(sources["encoded"].resolved_url, encoded)
-        self.assert_expands_to(
+        self.assertEqual(sources["dynamic"].kind, "dynamic")
+        self.assert_source_expands_to(
             lambda now: f"https://example.com/{now:%Y/%m/%d}/nodes.txt",
-            template,
+            sources["dynamic"],
         )
-        self.assertIn("%Y", template)
 
 
 if __name__ == "__main__":
