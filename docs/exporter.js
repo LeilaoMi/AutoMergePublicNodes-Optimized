@@ -562,3 +562,26 @@ export function buildSingboxExport(proxies) {
 export function buildSingboxJson(proxies) {
   return buildSingboxExport(proxies).json;
 }
+
+// 名称里的大写 CC(2-3 字母,如 US- / HK / JP_ )
+const CC_REGEX = /(?:^|[\s\-_|])((?:HK|TW|JP|KR|SG|US|CA|GB|UK|FR|DE|NL|RU|UA|IN|AU|TR|BR|ID|TH|VN|PH|MY|IR|AR|MX|IT|ES|SE|CH|FI|NO|DK|PL|CZ|HU|RO|BG|EG|ZA|NG|AE|IL|KZ|MN|KH|LA|LK|BD|PK|QA|KW|SA|OM|JO|LB))(?:[\s\-_|]|$)/;
+
+export function extractRegion(proxy) {
+  const name = (proxy && proxy.name) || "";
+  // 1) 任意国旗 emoji 前缀（区域指示符 U+1F1E6..U+1F1FF → 两字母国家代码）
+  const cp0 = name.codePointAt(0) || 0;
+  const cp1 = name.codePointAt(2) || 0;
+  if (cp0 >= 0x1F1E6 && cp0 <= 0x1F1FF && cp1 >= 0x1F1E6 && cp1 <= 0x1F1FF) {
+    return String.fromCharCode(65 + cp0 - 0x1F1E6) + String.fromCharCode(65 + cp1 - 0x1F1E6);
+  }
+  // 2) 名称中的大写 CC
+  const m = name.match(CC_REGEX);
+  if (m) return m[1];
+  return "?";
+}
+
+export function classifySource(source) {
+  if (source.ok && (source.nodes || 0) > 0) return "ok";
+  if (source.consecutive_dead >= 3) return "dead";
+  return "dying";
+}

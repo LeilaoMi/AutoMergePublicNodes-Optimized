@@ -14,6 +14,8 @@ import {
   buildSingboxExport,
   buildSingboxJson,
   clashDocumentProxies,
+  extractRegion,
+  classifySource,
 } from "../docs/exporter.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -663,33 +665,14 @@ test("index.html 通过 clashDocumentProxies 清洗旧版 skip-cert-verify", () 
   assert.ok(!index.includes("Array.isArray(doc.proxies) ? doc.proxies.filter"));
 });
 
-function loadIndexRegionHelpers() {
-  const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
-  const flagBlock = (index.match(/const FLAG_TO_CC = \{[\s\S]*?\};/) || [""])[0];
-  const ccLine = (index.match(/const CC_REGEX = .*;/) || [""])[0];
-  const fnMatch = index.match(/function extractRegion\(proxy\) \{[\s\S]*?\n\}/);
-  assert.ok(ccLine && fnMatch, "index.html 缺少地区识别函数");
-  const factory = new Function(`${flagBlock}\n${ccLine}\n${fnMatch[0]}\nreturn extractRegion;`);
-  return factory();
-}
-
-test("index.html extractRegion 识别任意国旗并保留未知地区兜底", () => {
-  const extractRegion = loadIndexRegionHelpers();
+test("extractRegion 识别任意国旗并保留未知地区兜底", () => {
   assert.equal(extractRegion({ name: "🇦🇹 Austria 01" }), "AT");
   assert.equal(extractRegion({ name: "🇺🇸 US node" }), "US");
   assert.equal(extractRegion({ name: "HK-01" }), "HK");
   assert.equal(extractRegion({ name: "hysteria2-2171505926" }), "?");
 });
 
-function loadClassifySource() {
-  const html = fs.readFileSync(path.join(ROOT, "docs", "sources.html"), "utf8");
-  const m = html.match(/function classifySource\(s\) \{[\s\S]*?\n\}/);
-  assert.ok(m, "sources.html 缺少 classifySource");
-  return new Function(`${m[0]}\nreturn classifySource;`)();
-}
-
-test("sources.html classifySource 把 HTTP 200 但 0 节点归为非健康", () => {
-  const classifySource = loadClassifySource();
+test("classifySource 把 HTTP 200 但 0 节点归为非健康", () => {
   assert.equal(classifySource({ ok: true, nodes: 0, consecutive_dead: 9 }), "dead");
   assert.equal(classifySource({ ok: true, nodes: 0, consecutive_dead: 0 }), "dying");
   assert.equal(classifySource({ ok: true, nodes: 5, consecutive_dead: 0 }), "ok");

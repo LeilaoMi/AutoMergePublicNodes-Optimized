@@ -122,6 +122,7 @@
 </div>
 
 <script type="module">
+import { classifySource } from "./exporter.js";
 const REPO = "LeilaoMi/AutoMergePublicNodes-Optimized";
 const AUDIT_SOURCES = [
   `https://cdn.jsdelivr.net/gh/${REPO}@main/output/source_audit.json`,
@@ -146,11 +147,6 @@ function fmtBytes(n) {
 
 let allSources = [];
 
-function classifySource(s) {
-  if (s.ok && (s.nodes || 0) > 0) return "ok";
-  if (s.consecutive_dead >= 3) return "dead";
-  return "dying";
-}
 
 function renderMetrics(data) {
   const total = data.sources_total;
