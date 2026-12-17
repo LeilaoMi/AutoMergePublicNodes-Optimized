@@ -20,7 +20,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.merge_sources_on_rebase import main  # noqa: E402
+from tools.merge_sources_on_rebase import _label, main  # noqa: E402
 
 BASE = """\
 sources:
@@ -308,6 +308,62 @@ sources:
         self.assertEqual(code, 0, stdout)
         self.assertIn(f"+ {url}", stdout)
 
+    def test_diagnostics_hide_credentials_of_dated_url(self) -> None:
+        """含 `%` 的源身份就是原串 URL：凭据在 URL 里，一样不能进日志。"""
+        credential = "https://alice:s3cret@example.com/sub%20file?token=abc123"
+        base = _dump([{"url": "https://example.com/a.txt", "name": "a", "kind": "url"}])
+        theirs = base + f"- url: {credential}\n  name: cred\n  kind: url\n"
+        self.write_snapshots(base, base, theirs)
+        self.sources_path().write_text(theirs, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 0, stdout)
+        self.assertIn("https://***@example.com/sub%20file?token=***", stdout)
+        self.assertNotIn("alice", stdout)
+        self.assertNotIn("s3cret", stdout)
+        self.assertNotIn("abc123", stdout)
+
+    def test_yaml_error_does_not_echo_credential_line(self) -> None:
+        """YAML 报错只给类型与行列：PyYAML 默认文本会贴出那行源码，那行可能是带凭据的链接。"""
+        broken = 'sources:\n- url: "https://alice:s3cret@example.com/sub\n  name: cred\n  kind: url\n'
+        self.write_snapshots(BASE, BASE, broken)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 2, stdout)
+        self.assertIn("不是合法 YAML", stdout)
+        self.assertIn("行", stdout)
+        self.assertNotIn("alice", stdout)
+        self.assertNotIn("s3cret", stdout)
+
+    def test_withholds_disable_when_upstream_changed_kind(self) -> None:
+        """上游把条目改成会展开日期的 `dynamic`：本轮对旧抓取方式的停用不能盖上去。"""
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 100, "enabled": False},
+        ])
+        theirs = """\
+sources:
+- url: https://example.com/a.txt
+  name: a
+  kind: url
+- url: https://example.com/b.txt
+  name: b
+  kind: dynamic
+  max_nodes: 100
+"""
+        self.write_snapshots(BASE, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        merged = self.merged_sources()["https://example.com/b.txt"]
+        self.assertEqual(merged["kind"], "dynamic")
+        self.assertNotIn("enabled", merged)
+        self.assertIn("本轮停用未套用", stdout)
+        self.assertIn("https://example.com/b.txt", stdout)
+
     def test_keeps_date_template_sources_separate(self) -> None:
         """主机模板只有大小写不同的两条源（`%Y` / `%y`）是两条源，停用不能广播给另一条。"""
         upper = {"url": "https://%Y.example.com/a.txt", "name": "upper", "kind": "url"}
@@ -337,6 +393,23 @@ sources:
         entries = {entry["url"]: entry for entry in yaml.safe_load(self.sources_path().read_text(encoding="utf-8"))["sources"]}
         self.assertIs(entries["https://u1:p1@example.com/a.txt"]["enabled"], False)
         self.assertNotIn("enabled", entries["https://u2:p2@example.com/a.txt"], stdout)
+
+
+class SourceLabelTests(unittest.TestCase):
+    """诊断标签的约定：两种身份形态都遮凭据，路径里的 `@` 与普通参数照旧。"""
+
+    def test_masks_both_identity_shapes(self) -> None:
+        self.assertEqual(
+            _label("alice:s3cret@https://example.com/a.txt?token=abc"),
+            "***@https://example.com/a.txt?token=***",
+        )
+        self.assertEqual(
+            _label("https://alice:s3cret@example.com/sub%20file"),
+            "https://***@example.com/sub%20file",
+        )
+        self.assertEqual(_label("alice:s3cret@example.com/sub%20file"), "***@example.com/sub%20file")
+        self.assertEqual(_label("https://example.com/a@b.txt?page=2"), "https://example.com/a@b.txt?page=2")
+        self.assertEqual(_label("https://example.com/%Y/a.txt"), "https://example.com/%Y/a.txt")
 
 
 if __name__ == "__main__":

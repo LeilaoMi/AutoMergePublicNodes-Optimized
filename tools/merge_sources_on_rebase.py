@@ -47,6 +47,19 @@ class ConfigError(Exception):
     """某一侧配置不可用，无法据此合并。"""
 
 
+def _yaml_error_summary(exc: yaml.YAMLError) -> str:
+    """只报出错类型与位置：PyYAML 默认文本会附上出错行的源码片段。
+
+    那一行可能正是维护者写的带账号密码或令牌的订阅链接，而这里的信息会直接进 Actions 日志
+    （公开仓库日志公开可读）。行号列号足够定位问题，源码要不要给人看由维护者自己决定。
+    """
+    context = getattr(exc, "context", None)
+    problem = getattr(exc, "problem", None) or exc.__class__.__name__
+    mark = getattr(exc, "problem_mark", None)
+    where = f"第 {mark.line + 1} 行第 {mark.column + 1} 列" if mark is not None else "位置未知"
+    return f"{context}：{problem}（{where}）" if context else f"{problem}（{where}）"
+
+
 def _identity(entry: Mapping[str, Any]) -> str | None:
     url = entry.get("url")
     if not isinstance(url, str) or not url.strip():
@@ -68,7 +81,7 @@ def load_config(path: Path, label: str) -> tuple[dict[str, Any], list[Mapping[st
     try:
         payload = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise ConfigError(f"{label}（{path}）不是合法 YAML：{exc}") from exc
+        raise ConfigError(f"{label}（{path}）不是合法 YAML：{_yaml_error_summary(exc)}") from exc
     parsed, entries = parse_sources_config(text)
     if not parsed or not isinstance(payload, dict):
         raise ConfigError(f"{label}（{path}）没有可用的 sources 列表")
@@ -85,6 +98,10 @@ def _index(entries: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]
 
 
 _MISSING = object()
+
+
+def _touches_enabled(changed: Mapping[str, Any], dropped: set[str]) -> bool:
+    return "enabled" in changed or "enabled" in dropped
 
 
 def _entry_diff(base_entry: Mapping[str, Any], our_entry: Mapping[str, Any]) -> tuple[dict[str, Any], set[str]]:
@@ -117,6 +134,7 @@ def build_merged(
     merged: list[dict[str, Any]] = []
     kept: set[str] = set()
     upstream_added: list[str] = []
+    withheld: list[str] = []
     for entry in theirs_entries:
         ident = _identity(entry)
         if ident is not None:
@@ -128,6 +146,13 @@ def build_merged(
         merged_entry = dict(entry)
         if ident is not None and ident in changes:
             changed, dropped = changes[ident]
+            base_entry = base_index[ident]
+            if _touches_enabled(changed, dropped) and base_entry.get("kind") != entry.get("kind"):
+                # 上游换了抓取方式（如 url → dynamic）：本轮那条 enabled: false 是对旧目标测出来的，
+                # 套到新类型上会让源被跳过、下一轮审计也不会重新测它。留上游的结论，等下一轮重现判定。
+                changed = {key: value for key, value in changed.items() if key != "enabled"}
+                dropped = dropped - {"enabled"}
+                withheld.append(ident)
             merged_entry.update(changed)
             for key in dropped:
                 merged_entry.pop(key, None)
@@ -144,7 +169,7 @@ def build_merged(
 
     lost = (set(_index(theirs_entries)) - removed) - kept
     if lost:
-        raise ConfigError(f"合并结果会丢掉上游条目：{sorted(lost)}")
+        raise ConfigError("合并结果会丢掉上游条目：" + "、".join(_label(ident) for ident in sorted(lost)))
 
     document = dict(theirs_doc)
     document["sources"] = merged
@@ -154,6 +179,7 @@ def build_merged(
         "removed": len(removed),
         "additions": appended,
         "upstream_added": upstream_added,
+        "withheld": withheld,
     }
     return document, stats
 
@@ -168,15 +194,54 @@ _SENSITIVE_QUERY_KEYWORDS = frozenset(
 )
 
 
+_URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
+
+
+def _redact_userinfo(url: str) -> str:
+    """URL 的 authority 里带 userinfo 就换成 `***`；路径与查询串里的 `@` 不动。"""
+    scheme = _URL_SCHEME.match(url)
+    if scheme is None:
+        return url
+    rest = url[scheme.end() :]
+    cut = len(rest)
+    for delimiter in "/?#":
+        index = rest.find(delimiter)
+        if index != -1:
+            cut = min(cut, index)
+    authority, tail = rest[:cut], rest[cut:]
+    _, at, host = authority.rpartition("@")
+    if not at:
+        return url
+    return f"{url[: scheme.end()]}***@{host}{tail}"
+
+
+def _redact_bare_userinfo(identity: str) -> str:
+    """不是 URL 的身份里也可能带 `账号:密码@` 前缀（配置本身不合法，但已进过日志）。"""
+    head, at, rest = identity.partition("@")
+    if at and ":" in head and "/" not in head:
+        return f"***@{rest}"
+    return identity
+
+
 def _label(identity: str) -> str:
     """诊断输出用的来源标签：身份键要能区分凭据，日志里不能把它打出来。
 
     `source_identity` 为了让两条凭据不同的源不合并，把 userinfo 保留在键里；键还带着查询串。
     但这里的输出会进 Actions 日志（公开仓库日志公开可读），维护者加一条带账号密码或令牌的
     链接就会泄露，哪怕本轮没抓它、哪怕随后拒绝推送。身份照旧用于分条与比较，打印一律脱敏。
+
+    身份有两种形态，都要脱敏：普通源是 `userinfo@归一化URL` 前缀式（`@` 左边是凭据）；
+    含 `%` 的源（日期模板、编码路径）直接是原串 URL，凭据在 URL 的 authority 里。
     """
-    head, sep, rest = identity.partition("@")
-    text = f"***@{rest}" if sep and "://" not in head and "://" in rest else identity
+    scheme = _URL_SCHEME.search(identity)
+    if scheme is None:
+        text = _redact_bare_userinfo(identity)
+    elif scheme.start() == 0:
+        text = _redact_userinfo(identity)
+    elif identity[: scheme.start()].endswith("@"):
+        text = f"***@{_redact_userinfo(identity[scheme.start() :])}"
+    else:
+        text = identity
     base, marker, query = text.partition("?")
     if not marker:
         return text
@@ -199,6 +264,10 @@ def describe(stats: Mapping[str, Any]) -> str:
     if added:
         lines.append(f"上游本轮新增的 {len(added)} 个源已保留：")
         lines.extend(f"  + {_label(url)}" for url in added)
+    withheld = stats.get("withheld") or []
+    if withheld:
+        lines.append(f"上游换了抓取方式，本轮停用未套用（留下一轮审计重判）：{len(withheld)} 条")
+        lines.extend(f"  - {_label(url)}" for url in withheld)
     return "\n".join(lines)
 
 
