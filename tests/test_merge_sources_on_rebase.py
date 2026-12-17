@@ -265,6 +265,49 @@ sources:
         self.assertIn("合并结果之外的源", stdout)
         self.assertIn("https://example.com/b.txt", stdout)
 
+    def test_diagnostics_hide_credentials_of_upstream_added_source(self) -> None:
+        """上游新增的带凭据源会进公开的 Actions 日志：摘要只能打脱敏标签。"""
+        credential = "https://alice:s3cret@example.com/sub.txt?token=abc123"
+        base = _dump([{"url": "https://example.com/a.txt", "name": "a", "kind": "url"}])
+        theirs = base + f"- url: {credential}\n  name: cred\n  kind: url\n"
+        self.write_snapshots(base, base, theirs)
+        self.sources_path().write_text(theirs, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 0, stdout)
+        self.assertIn("***@https://example.com/sub.txt?token=***", stdout)
+        self.assertNotIn("alice", stdout)
+        self.assertNotIn("s3cret", stdout)
+        self.assertNotIn("abc123", stdout)
+
+    def test_diagnostics_hide_credentials_of_mismatched_source(self) -> None:
+        """对不上时错误行也要脱敏：拒绝推送之前日志已经打出去了。"""
+        credential = "https://alice:s3cret@example.com/sub.txt"
+        base = _dump([{"url": "https://example.com/a.txt", "name": "a", "kind": "url"}])
+        theirs = base + f"- url: {credential}\n  name: cred\n  kind: url\n"
+        self.write_snapshots(base, base, theirs)
+        self.sources_path().write_text(base, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 1, stdout)
+        self.assertIn("少了上游的源：***@https://example.com/sub.txt", stdout)
+        self.assertNotIn("s3cret", stdout)
+
+    def test_diagnostics_keep_non_secret_query_and_path_at_sign(self) -> None:
+        """脱敏只碰凭据与敏感参数：路径里的 `@` 和普通参数照旧打出来。"""
+        url = "https://example.com/a@b.txt?page=2"
+        base = _dump([{"url": "https://example.com/a.txt", "name": "a", "kind": "url"}])
+        theirs = base + f"- url: {url}\n  name: crlf\n  kind: url\n"
+        self.write_snapshots(base, base, theirs)
+        self.sources_path().write_text(theirs, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 0, stdout)
+        self.assertIn(f"+ {url}", stdout)
+
     def test_keeps_date_template_sources_separate(self) -> None:
         """主机模板只有大小写不同的两条源（`%Y` / `%y`）是两条源，停用不能广播给另一条。"""
         upper = {"url": "https://%Y.example.com/a.txt", "name": "upper", "kind": "url"}

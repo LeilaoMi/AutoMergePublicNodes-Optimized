@@ -20,6 +20,7 @@ workflow 从 git 里取到 `.git/autonodes-sources/`（不进版本库、随 che
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -162,6 +163,34 @@ def dump_config(document: Mapping[str, Any]) -> str:
     return yaml.dump(dict(document), allow_unicode=True, sort_keys=False)
 
 
+_SENSITIVE_QUERY_KEYWORDS = frozenset(
+    {"token", "key", "apikey", "secret", "sig", "signature", "auth", "password", "passwd", "pwd", "credential"}
+)
+
+
+def _label(identity: str) -> str:
+    """诊断输出用的来源标签：身份键要能区分凭据，日志里不能把它打出来。
+
+    `source_identity` 为了让两条凭据不同的源不合并，把 userinfo 保留在键里；键还带着查询串。
+    但这里的输出会进 Actions 日志（公开仓库日志公开可读），维护者加一条带账号密码或令牌的
+    链接就会泄露，哪怕本轮没抓它、哪怕随后拒绝推送。身份照旧用于分条与比较，打印一律脱敏。
+    """
+    head, sep, rest = identity.partition("@")
+    text = f"***@{rest}" if sep and "://" not in head and "://" in rest else identity
+    base, marker, query = text.partition("?")
+    if not marker:
+        return text
+    pairs = []
+    for pair in query.split("&"):
+        name, eq, value = pair.partition("=")
+        words = re.split(r"[_.-]", name.lower())
+        if eq and value and any(word in _SENSITIVE_QUERY_KEYWORDS for word in words):
+            pairs.append(f"{name}=***")
+        else:
+            pairs.append(pair)
+    return f"{base}?{'&'.join(pairs)}"
+
+
 def describe(stats: Mapping[str, Any]) -> str:
     lines = [
         f"上游条目 {stats['upstream']} 条，本轮改动 {stats['applied']} 条，本轮删除 {stats['removed']} 条，本轮新增 {stats['additions']} 条",
@@ -169,7 +198,7 @@ def describe(stats: Mapping[str, Any]) -> str:
     added = stats["upstream_added"]
     if added:
         lines.append(f"上游本轮新增的 {len(added)} 个源已保留：")
-        lines.extend(f"  + {url}" for url in added)
+        lines.extend(f"  + {_label(url)}" for url in added)
     return "\n".join(lines)
 
 
@@ -250,12 +279,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_BAD_INPUT
         if extra:
             for url in extra:
-                print(f"::error::{SOURCES_PATH} 里有合并结果之外的源：{url}")
+                print(f"::error::{SOURCES_PATH} 里有合并结果之外的源：{_label(url)}")
         if missing or changed or extra:
             for url in missing:
-                print(f"::error::rebase 后少了上游的源：{url}")
+                print(f"::error::rebase 后少了上游的源：{_label(url)}")
             for url, differences in changed.items():
-                print(f"::error::rebase 后 {url} 的字段与本轮改动不一致：{', '.join(differences)}")
+                print(f"::error::rebase 后 {_label(url)} 的字段与本轮改动不一致：{', '.join(differences)}")
             return EXIT_MISMATCH
         print(f"{SOURCES_PATH} 与「上游 + 本轮改动」一致")
         return EXIT_OK

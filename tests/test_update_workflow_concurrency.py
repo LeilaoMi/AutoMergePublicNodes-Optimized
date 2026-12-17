@@ -29,6 +29,7 @@ ALIVE_URL = "https://example.com/alive.txt"
 DEAD_URL = "https://example.com/dead.txt"
 TAIL_URL = "https://example.com/tail.txt"
 NEW_URL = "https://example.com/discovered.txt"
+LATE_URL = "https://example.com/late.txt"
 
 SEED_CONFIG = """\
 sources:
@@ -171,14 +172,41 @@ class WorkflowSandbox:
     def origin_main_sha(self) -> str:
         return self.git("rev-parse", "main", cwd=self.origin).stdout.strip()
 
-    def reject_next_push(self) -> None:
-        """让 origin 拒绝一次推送，模拟 rebase 之后上游又前进（push 非快进被拒）。"""
+    def reject_next_push(self, *, advance_with_source: str | None = None) -> None:
+        """让 origin 拒绝一次推送；给了 URL 时，拒绝的同时让 origin/main 前进一条源。
+
+        只拒绝不推进的话，重试拿到的是同一份上游快照，即使重试复用过期快照也测不出来。
+        """
         hook = self.origin / "hooks" / "pre-receive"
         marker = self.root / "push-rejected-once"
+        advance = ""
+        if advance_with_source is not None:
+            origin = str(self.origin)
+            lines = [
+                # pre-receive 跑在 quarantine 环境里，默认禁止动 ref；这里要写 origin 自己的对象库
+                'unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES',
+                'TMP=$(mktemp -d)',
+                f'git --git-dir="{origin}" show main:config/sources.yaml > "$TMP/sources.yaml"',
+                f'printf -- "- url: {advance_with_source}\\n  name: late\\n  kind: url\\n" >> "$TMP/sources.yaml"',
+                f'BLOB=$(git --git-dir="{origin}" hash-object -w "$TMP/sources.yaml")',
+                f'GIT_INDEX_FILE="$TMP/index" git --git-dir="{origin}" read-tree main',
+                'GIT_INDEX_FILE="$TMP/index" git --git-dir="' + origin
+                + '" update-index --cacheinfo 100644,"$BLOB",config/sources.yaml',
+                f'TREE=$(GIT_INDEX_FILE="$TMP/index" git --git-dir="{origin}" write-tree)',
+                f'OLD=$(git --git-dir="{origin}" rev-parse main)',
+                'NEW=$(echo "chore(sources): late"'
+                ' | GIT_AUTHOR_NAME=late GIT_AUTHOR_EMAIL=late@example.com'
+                ' GIT_COMMITTER_NAME=late GIT_COMMITTER_EMAIL=late@example.com'
+                f' git --git-dir="{origin}" commit-tree "$TREE" -p "$OLD")',
+                f'git --git-dir="{origin}" update-ref refs/heads/main "$NEW"',
+                'rm -rf "$TMP"',
+            ]
+            advance = "\n".join(lines) + "\n"
         hook.write_text(
             "#!/bin/sh\n"
             f'if [ -f "{marker}" ]; then exit 0; fi\n'
             f'touch "{marker}"\n'
+            f"{advance}"
             'echo "simulated non-fast-forward" >&2\n'
             "exit 1\n",
             encoding="utf-8",
@@ -274,6 +302,20 @@ class CommitPushConcurrencyTests(unittest.TestCase):
         self.assertIn("重新取快照重试", result.stdout)
         entries: dict[str, dict[str, Any]] = {entry["url"]: entry for entry in self.sandbox.remote_entries()}
         self.assertIn(NEW_URL, entries)
+        self.assertIs(entries[TAIL_URL]["enabled"], False)
+
+    def test_retry_keeps_source_pushed_after_first_rebase(self) -> None:
+        """第一次 rebase 后、push 前上游又前进：重试要重取快照，新增源与本轮停用都保留。"""
+        self.sandbox.update_round({TAIL_URL})
+        self.sandbox.reject_next_push(advance_with_source=LATE_URL)
+
+        result = self.sandbox.run_commit_push()
+
+        self.assertEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+        self.assertIn("重新取快照重试", result.stdout)
+        entries: dict[str, dict[str, Any]] = {entry["url"]: entry for entry in self.sandbox.remote_entries()}
+        self.assertIn(LATE_URL, entries)
+        self.assertNotIn("enabled", entries[LATE_URL])
         self.assertIs(entries[TAIL_URL]["enabled"], False)
 
     def test_refuses_when_product_conflict_hides_bad_config_merge(self) -> None:
