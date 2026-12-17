@@ -1,6 +1,6 @@
 # 订阅源质量评分
 
-生成时间：2026-12-17 13:26:55
+生成时间：2026-12-17 13:33:47
 
 ## 摘要
 
@@ -16,9 +16,9 @@
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 410 | 390 | 20 | 0.951 | 1940 | 0 |
-| mheidari-all | 0.912 | prefer | 283 | 236 | 47 | 0.834 | 15346 | 0 |
-| Surfboard-tg-mixed | 0.72 | prefer | 15 | 12 | 3 | 0.8 | 8333 | 0 |
+| Au1rxx-base64 | 1.0 | prefer | 428 | 412 | 16 | 0.963 | 1956 | 0 |
+| Surfboard-tg-mixed | 0.955 | prefer | 30 | 27 | 3 | 0.9 | 8333 | 0 |
+| mheidari-all | 0.842 | prefer | 288 | 220 | 68 | 0.764 | 15346 | 0 |
 
 ## 建议降权
 
@@ -32,17 +32,17 @@
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 410 | 390 | 20 | 0.951 | 1940 | 0 |
-| mheidari-all | 0.912 | prefer | 283 | 236 | 47 | 0.834 | 15346 | 0 |
-| Surfboard-tg-mixed | 0.72 | prefer | 15 | 12 | 3 | 0.8 | 8333 | 0 |
-| xiaoji235-airport-v2ray-all | 0.287 | observe | 2 | 1 | 1 | 0.5 | 6732 | 0 |
+| Au1rxx-base64 | 1.0 | prefer | 428 | 412 | 16 | 0.963 | 1956 | 0 |
+| Surfboard-tg-mixed | 0.955 | prefer | 30 | 27 | 3 | 0.9 | 8333 | 0 |
+| mheidari-all | 0.842 | prefer | 288 | 220 | 68 | 0.764 | 15346 | 0 |
+| xiaoji235-airport-v2ray-all | 0.335 | observe | 1 | 1 | 0 | 1.0 | 6732 | 0 |
 | SoliSpirit-all | 0.255 | observe | 0 | 0 | 0 | None | 12615 | 0 |
 | barry-far-vless | 0.255 | observe | 0 | 0 | 0 | None | 5307 | 0 |
 | Surfboard-tg-vless | 0.255 | observe | 0 | 0 | 0 | None | 5152 | 0 |
 | 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | 0 | 0 | None | 4675 | 0 |
 | mahdibland-V2RayAggregator | 0.255 | observe | 0 | 0 | 0 | None | 4595 | 0 |
 | MatinGhanbari-all-sub | 0.255 | observe | 0 | 0 | 0 | None | 3994 | 0 |
-| Au1rxx-clash | 0.253 | observe | 0 | 0 | 0 | None | 1940 | 0 |
+| Au1rxx-clash | 0.253 | observe | 0 | 0 | 0 | None | 1956 | 0 |
 | ninja-vless | 0.245 | observe | 0 | 0 | 0 | None | 1757 | 0 |
 | moneyfly1-collectSub | 0.22 | observe | 0 | 0 | 0 | None | 1127 | 0 |
 | 10ium-HighSpeed | 0.209 | observe | 0 | 0 | 0 | None | 839 | 0 |
@@ -92,9 +92,9 @@
 | tg-ISVvpn | 0.175 | observe | 0 | 0 | 0 | None | 12 | 0 |
 | tg-PrivateVPNs | 0.175 | observe | 0 | 0 | 0 | None | 12 | 0 |
 | tg-VlessConfig | 0.175 | observe | 0 | 0 | 0 | None | 12 | 0 |
+| tg-v2ray_free_conf | 0.176 | observe | 0 | 0 | 0 | None | 13 | 0 |
 | freefq | 0.176 | observe | 0 | 0 | 0 | None | 14 | 0 |
 | tg-freedomofinfor | 0.176 | observe | 0 | 0 | 0 | None | 14 | 0 |
-| tg-v2ray_free_conf | 0.176 | observe | 0 | 0 | 0 | None | 14 | 0 |
 | Pawdroid | 0.176 | observe | 0 | 0 | 0 | None | 16 | 0 |
 | tg-CryptoGuardVPN | 0.176 | observe | 0 | 0 | 0 | None | 16 | 0 |
 
