@@ -122,14 +122,18 @@ def _clamp_tag(tag: str) -> str:
     return tag[:MAX_TAG_LENGTH - 3] + "(…)"
 
 
-def _unique_clamped_tag(tag: str, used: set[str]) -> str:
+def _unique_clamped_tag(tag: str, used: set[str], next_seq: dict[str, int]) -> str:
     base = _clamp_tag(tag)
     candidate = base
-    seq = 1
-    while candidate in used:
-        suffix = f"#{seq}"
-        candidate = f"{base[:MAX_TAG_LENGTH - len(suffix)]}{suffix}"
-        seq += 1
+    if candidate in used:
+        seq = next_seq.get(base, 1)
+        while True:
+            suffix = f"#{seq}"
+            candidate = f"{base[:MAX_TAG_LENGTH - len(suffix)]}{suffix}"
+            seq += 1
+            if candidate not in used:
+                break
+        next_seq[base] = seq
     used.add(candidate)
     return candidate
 
@@ -150,7 +154,8 @@ def _reserved_tags(nodes: list[Node], flag_map: dict[str, str] | None = None) ->
 def _prepare_nodes(nodes: list[Node], flag_map: dict[str, str] | None = None) -> list[Node]:
     """返回 tag 已截断且唯一的新节点列表，不修改输入对象。"""
     used = _reserved_tags(nodes, flag_map)
-    return [replace(n, tag=_unique_clamped_tag(n.tag, used)) for n in nodes]
+    next_seq: dict[str, int] = {}
+    return [replace(n, tag=_unique_clamped_tag(n.tag, used, next_seq)) for n in nodes]
 
 
 def _ensure_unique_tags(nodes: list[Node]) -> None:

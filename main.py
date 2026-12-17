@@ -441,6 +441,7 @@ async def run(args):
     results = []  # 保存全部测试结果（含失败），供统计使用
     cn_block_retry_success_fps: set[str] = set()
     real_test_passed = False
+    global_real_test_passed = False
     real_ok_count = 0
     if args.real_test and nodes:
         from core.tester import SingBoxTester
@@ -500,7 +501,8 @@ async def run(args):
             (n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid
             if n.fingerprint() not in cn_block_retry_fps
         ]
-        real_test_passed = bool(scored_valid)
+        real_test_passed = bool(valid)
+        global_real_test_passed = bool(scored_valid)
         real_ok_count = len(scored_valid)
         # E2 回测数据：记录每轮的完整打分明细，供权重调优分析
         try:
@@ -538,6 +540,7 @@ async def run(args):
 
     # TCP 延迟只保留为"是否可达"信息, 不参与延迟排序. 真测 0 通过时降级.
     degraded_mode = False
+    verified_degraded_mode = False
     if real_test_passed:
         pass
     elif not args.real_test:
@@ -547,6 +550,10 @@ async def run(args):
             key=lambda x: x[1],
         )
         print(f"[5/6] TCP 模式: {len(valid)} 节点")
+    elif global_real_test_passed:
+        # 首次全量真测 0 通过但 cn-block 复测有通过：verified 走零通过保护，global 仍写复测结果
+        verified_degraded_mode = True
+        print("      首次全量真测 0 通过 — verified 走零通过保护，global 仅写入复测通过节点")
     else:
         # 真测 0 成功: 降级到 TCP 模式, 避免用户订阅完全变空
         err_counter: dict[str, int] = {}
@@ -566,7 +573,9 @@ async def run(args):
             key=lambda x: x[1],
         )
         degraded_mode = True
+        verified_degraded_mode = True
         print(f"      降级输出 {len(valid)} 个 TCP 可达节点 (未经真测验证)")
+    verified_degraded = degraded_mode or verified_degraded_mode
 
     # 真实测试失败原因统计 — 让 stats.json 自带诊断
     from core.tester import build_error_detail
@@ -612,7 +621,7 @@ async def run(args):
     # 国内检查完全失败时，verified 优先保留上一轮（避免把未经国内验证的节点当作 verified 发布）
     china_check_failed = False
     # 明文 HTTP/SOCKS 不进入 verified/global（all.* 仍保留完整池）
-    if real_test_passed:
+    if scored_valid:
         plaintext_dropped = sum(1 for t in scored_valid if is_plaintext_proxy(t[0]))
         scored_valid = [t for t in scored_valid if not is_plaintext_proxy(t[0])]
         valid = [v for v in valid if not is_plaintext_proxy(v[0])]
@@ -651,7 +660,7 @@ async def run(args):
     top = valid[:args.top_n]
     final_nodes = build_output_nodes(valid, flag_map, args.top_n)
     # global = 全部海外真测通过 + 跳过百度复测通过（不受国内检查影响），共用一套评分排序后取 top_n
-    if real_test_passed:
+    if scored_valid:
         global_valid = [(n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid]
     else:
         global_valid = overseas_valid
@@ -668,7 +677,7 @@ async def run(args):
     verified_streak = previous_preserved_streak(args.output_dir, "verified")
     verified_action, verified_reason = decide_output_action(
         proposed_verified, previous_verified, args.min_retain_ratio, verified_streak,
-        china_check_failed=china_check_failed, degraded_mode=degraded_mode,
+        china_check_failed=china_check_failed, degraded_mode=verified_degraded,
     )
     if verified_action == "preserve":
         n_top = previous_verified

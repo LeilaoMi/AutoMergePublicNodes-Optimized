@@ -61,10 +61,13 @@ def build_cleanup_suggestions(
         rec = str(score_data.get("recommendation") or "observe")
         tested = int(score_data.get("tested", 0) or 0)
         score = float(score_data.get("score", 0) or 0)
-        consecutive_dead = max(
-            int(score_data.get("consecutive_dead") or 0),
-            int(audit_data.get("consecutive_dead") or 0),
-        )
+        score_dead = int(score_data.get("consecutive_dead") or 0)
+        audit_dead = int(audit_data.get("consecutive_dead") or 0)
+        if score_data:
+            # 主流程较新的 0 代表本轮抓取成功，应终止连续死亡；两边都失败才取较高计数
+            consecutive_dead = max(score_dead, audit_dead) if score_dead > 0 else 0
+        else:
+            consecutive_dead = audit_dead
         row = {
             "name": name,
             "url": audit_data.get("url", ""),

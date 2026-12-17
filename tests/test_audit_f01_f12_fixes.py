@@ -152,6 +152,50 @@ class F01CnBlockMergeTests(unittest.TestCase):
         self.assertEqual(stats["nodes_global_output"], 1)
         self.assertEqual(stats["nodes_global_extra_from_cn_block"], 0)
 
+    def test_retry_only_success_keeps_verified_degraded_protection(self):
+        import main as m
+
+        source = Source(url="https://example.com/sub.txt", name="mock-source")
+        retry_node = Node("vless", "retry-only", "8.8.4.9", 443, {"uuid": UUID})
+        fetch_result = _fetch_result(source, [retry_node])
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [fetch_result]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        class FakeTester:
+            def __init__(self, *args, skip_target_kinds=None, **kwargs):
+                self.skip = set(skip_target_kinds or [])
+
+            async def test_all(self, nodes):
+                if "cn-block" in self.skip:
+                    return [TestResult(node=n, success=True, latency_ms=35, jitter_ms=0,
+                                       speed_kbps=300.0) for n in nodes]
+                return [TestResult(node=n, success=False, error="cn-block:status=403") for n in nodes]
+
+        with tempfile.TemporaryDirectory() as d:
+            old_node = Node("vless", "old-verified", "8.8.8.8", 443, {"uuid": f"{UUID}-old"})
+            write_outputs([old_node], d, prefix="verified", repo_path="o/r")
+            prev_urls = (Path(d) / "verified.urls").read_text(encoding="utf-8")
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "output_guard": {"verified": {"preserved": True, "preserved_streak": 3}},
+            }), encoding="utf-8")
+            args = _args(d, top_n=10, min_retain_ratio=0, global_output=True)
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map), \
+                 patch("core.tester.SingBoxTester", FakeTester):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+            verified_urls = (Path(d) / "verified.urls").read_text(encoding="utf-8")
+            global_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
+        self.assertEqual(verified_urls, prev_urls)
+        self.assertTrue(stats["output_guard"]["verified"]["preserved"])
+        self.assertEqual(stats["output_guard"]["verified"]["reason"], "degraded_mode")
+        self.assertIn("retry-only", global_urls)
+
 
 class F02ConsecutiveDeadTests(unittest.TestCase):
     def test_load_source_dead_counts_reads_previous_stats(self):
@@ -191,6 +235,28 @@ class F02ConsecutiveDeadTests(unittest.TestCase):
     def test_dead_count_two_reaches_disable_candidate(self):
         scores = build_source_scores({"dead": 0}, {}, {"dead": 2})
         self.assertEqual(scores["dead"]["recommendation"], "disable-candidate")
+
+    def test_cleanup_skips_stale_audit_dead_count_after_newer_success(self):
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"source_scores": {"src": {"score": 0.8, "recommendation": "prefer", "tested": 10,
+                                            "pass_rate": 0.9, "consecutive_dead": 0}}}
+        audit = {"sources": [{"name": "src", "url": "https://example.com/a", "consecutive_dead": 3,
+                               "nodes": 5, "ok": True}]}
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual(suggestions["disable"], [])
+        row = next(r for r in suggestions["prefer"] if r["name"] == "src")
+        self.assertEqual(row["consecutive_dead"], 0)
+
+    def test_cleanup_keeps_higher_audit_count_when_both_failed(self):
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"source_scores": {"src": {"score": 0.02, "recommendation": "observe", "tested": 0,
+                                            "consecutive_dead": 1}}}
+        audit = {"sources": [{"name": "src", "url": "https://example.com/a", "consecutive_dead": 9,
+                               "nodes": 0}]}
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual([r["consecutive_dead"] for r in suggestions["disable"]], [9])
 
 
 class F03UniqueTagTests(unittest.TestCase):
