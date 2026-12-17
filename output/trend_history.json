@@ -1,38 +1,7 @@
 {
-  "updated_at": "2026-12-16 21:40:43",
+  "updated_at": "2026-12-17 06:12:19",
   "keep": 30,
   "runs": [
-    {
-      "timestamp": "2026-11-28 20:23:22",
-      "duration_sec": 280.6,
-      "nodes_raw": 78309,
-      "nodes_dedup": 27276,
-      "nodes_tcp_ok": 3000,
-      "nodes_real_ok": 301,
-      "nodes_verified_output": 58,
-      "nodes_global_output": 300,
-      "nodes_global_extra_from_cn_block": 4,
-      "real_test_errors": {
-        "204": 23,
-        "sing-box exited 1": 1,
-        "cn-block": 10,
-        "speed": 13,
-        "test_one_timeout": 99,
-        "geo": 3
-      },
-      "output_guard": {
-        "verified": {
-          "preserved": false,
-          "previous_count": 49,
-          "proposed_count": 58
-        },
-        "global": {
-          "preserved": false,
-          "previous_count": 300,
-          "proposed_count": 300
-        }
-      }
-    },
     {
       "timestamp": "2026-11-29 07:47:18",
       "duration_sec": 334.4,
@@ -900,7 +869,48 @@
           "proposed_count": 300
         }
       }
+    },
+    {
+      "timestamp": "2026-12-17 06:12:19",
+      "duration_sec": 271.8,
+      "nodes_raw": 80038,
+      "nodes_dedup": 28602,
+      "nodes_tcp_ok": 3000,
+      "nodes_real_ok": 862,
+      "nodes_verified_output": 87,
+      "nodes_global_output": 300,
+      "nodes_global_extra_from_cn_block": 7,
+      "real_test_errors": {
+        "204": 27,
+        "speed": 15,
+        "cn-block": 10,
+        "test_one_timeout": 101,
+        "geo": 5
+      },
+      "output_guard": {
+        "verified": {
+          "preserved": true,
+          "preserved_streak": 1,
+          "reason": "min_retain_ratio",
+          "previous_count": 87,
+          "proposed_count": 11,
+          "min_retain_ratio": 0.5
+        },
+        "global": {
+          "preserved": false,
+          "previous_count": 300,
+          "proposed_count": 300
+        }
+      }
     }
   ],
-  "alerts": []
+  "alerts": [
+    {
+      "type": "output_guard_preserved",
+      "message": "output shrink guard preserved previous files",
+      "prefixes": [
+        "verified"
+      ]
+    }
+  ]
 }
