@@ -1,0 +1,168 @@
+name: Discover Sources
+
+# 每周自动发现并引入新订阅源：GitHub 搜索 → 仓库信誉 → 白名单直链 → 试抓净增量
+# → 抽样真测连通率 → 直接提交到默认分支。只在 schedule / workflow_dispatch 触发，
+# 不需要 pull_request 权限，任何一步不过都不提交。
+on:
+  schedule:
+    - cron: '0 20 * * 0'  # 每周日 20:00 UTC（周一 04:00 北京时间），避开节点更新任务的整点
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只评估不写入（true 时不会 commit）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  SINGBOX_VERSION: v1.14.9
+  SINGBOX_SHA256: 24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33
+
+concurrency:
+  group: discover-sources
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] 该任务需要推送提交
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install --require-hashes --only-binary=":all:" -r requirements.txt
+
+      - name: Download sing-box (pinned + SHA256)
+        env:
+          EXPECTED_SHA256: ${{ env.SINGBOX_SHA256 }}
+          VERSION: ${{ env.SINGBOX_VERSION }}
+        run: |
+          set -euo pipefail
+          VER_NUM="${VERSION#v}"
+          curl --proto '=https' --tlsv1.2 -fsSL -L -o sb.tar.gz \
+            "https://github.com/SagerNet/sing-box/releases/download/${VERSION}/sing-box-${VER_NUM}-linux-amd64.tar.gz"
+          echo "${EXPECTED_SHA256}  sb.tar.gz" | sha256sum -c -
+          tar -xzf sb.tar.gz
+          mv "sing-box-${VER_NUM}-linux-amd64/sing-box" ./sing-box
+          chmod +x ./sing-box
+          ./sing-box version | head -1
+
+      - name: Restore pool snapshot from data branch
+        # 净新增门槛要和线上全量池比对；data 分支拿不到时退到仓库内的 verified 池，
+        # 具体用了哪个池会打印在下一步日志里。output/all.urls 已被 .gitignore 排除，不会被提交。
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          if git fetch --depth 1 origin data 2>/dev/null && git show "FETCH_HEAD:output/all.urls" > output/all.urls 2>/dev/null; then
+            echo "restored output/all.urls from data branch ($(wc -l < output/all.urls) lines)"
+          else
+            echo "::warning::data branch unavailable; falling back to output/global.urls from the checkout"
+            rm -f output/all.urls
+          fi
+
+      - name: Validate config before discovery
+        run: |
+          python tools/validate_config.py \
+            --sources config/sources.yaml \
+            --filter-rules config/filter_rules.yaml \
+            --scoring-rules 'config/scoring*.yaml'
+
+      - name: Discover new sources
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          ARGS=(--singbox ./sing-box
+                --repo "$GITHUB_REPOSITORY"
+                --test-concurrency 8
+                --deadline-seconds 1100)
+          if [ "${DRY_RUN:-false}" != "true" ]; then
+            ARGS+=(--apply)
+          fi
+          python tools/discover_new_sources.py "${ARGS[@]}"
+
+      - name: Validate config after discovery
+        # 写盘前工具自己已经跑过一遍 validate_config，这里再卡一次，任一步失败都不会进入 commit
+        run: |
+          python tools/validate_config.py \
+            --sources config/sources.yaml \
+            --filter-rules config/filter_rules.yaml \
+            --scoring-rules 'config/scoring*.yaml'
+
+      - name: Commit & push
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            echo "dry run: skipping commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 发现日志只在有新增时写入，因此没有新源时这里不会有改动
+          git add config/sources.yaml
+          if [ -f output/source_discovery_log.json ]; then
+            git add output/source_discovery_log.json
+          fi
+          if git diff --staged --quiet; then
+            echo "no new sources this week"
+            exit 0
+          fi
+          git commit -m "chore(sources): 每周自动发现新源 $(TZ='Asia/Shanghai' date '+%Y-%m-%d')"
+          validate_config() {
+            python tools/validate_config.py \
+              --sources config/sources.yaml \
+              --filter-rules config/filter_rules.yaml \
+              --scoring-rules 'config/scoring*.yaml'
+          }
+          check_active_sources() {
+            # 活跃源上限是自设策略，validate_config 不管数量；发现工具只在运行前算过一次名额，
+            # rebase 把并发新增并进来后必须按当前配置重算，否则会推出 121 个以上活跃源
+            python tools/check_active_sources.py
+          }
+          for attempt in 1 2 3 4 5; do
+            if git pull --rebase --autostash origin "$DEFAULT_BRANCH"; then
+              # rebase 可能把并发新增的同一 URL 与我们的追加无冲突地并在一起，
+              # 那样会推出重复 URL；也可能让活跃源越过上限；推之前必须重新跑两道检查
+              if ! validate_config; then
+                echo "::error::rebase 后的 config/sources.yaml 未通过 validate_config，停止推送"
+                exit 1
+              fi
+              if ! check_active_sources; then
+                exit 1
+              fi
+              if git push origin "HEAD:$DEFAULT_BRANCH"; then
+                echo "pushed on attempt ${attempt}"
+                exit 0
+              fi
+              echo "::warning::push 失败（第 ${attempt} 次），5 秒后重试"
+            else
+              # 并发改动落在同一文件时宁可失败退出，也不静默丢弃本轮新增
+              git rebase --abort 2>/dev/null || true
+              echo "::warning::rebase 失败（第 ${attempt} 次），5 秒后重试"
+            fi
+            sleep 5
+          done
+          echo "::error::5 次重试后仍未能推送，本轮新增未落库"
+          exit 1
+
+      - name: Upload discovery report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-discovery-report
+          path: |
+            output/source_discovery_report.json
+            output/source_discovery_log.json
+          if-no-files-found: warn

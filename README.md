@@ -174,6 +174,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 | `health_report.md` / `.json` | 健康检查（ok / warning / critical） |
 | `daily_report.md` | 给人看的每日摘要 |
 | `source_scores.md`、`source_cleanup_suggestions.{md,json}`、`source_audit.json`、`source_discovery.json` | 订阅源评分、清理建议、审计结果、新源发现 |
+| `source_discovery_log.json` | 长期发现日志：只在当轮有新源入库时新增一条记录（来源、各候选判定原因），保留最近 30 次 |
 | `scoring_profiles.md` | 各评分模板对比 |
 | `trend_history.json` | 最近 30 轮的趋势 |
 
@@ -193,6 +194,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 - **时间**：cron 配置为每 6 小时一次，但 GitHub Actions 的定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。一轮约 5 到 8 分钟。
 - **手动运行**：`Actions → 更新节点 → Run workflow`，可调 `top_n`（默认 300，上限 1000）、`test_limit`（默认 3000，上限 5000）、`min_retain_ratio`（默认 0.5，0 为关闭缩水保护）。
+- **每周自动发现新源**：`Actions → Discover Sources`，定时每周日 20:00 UTC 运行。搜索 → 信誉 → 白名单 → 试抓净增量 → 抽样真测，全过才直推默认分支，单次最多 3 个、活跃源封顶 120 个。手动运行时 `dry_run` 默认开启，只评估不写盘。
 - **只有 main 分支的运行会提交结果**，在其他分支手动运行只做测试，不会推送。
 - 失败时自动开 Issue，下一次成功后自动关闭。
 - 每轮结束后刷新 jsDelivr 缓存。
@@ -243,6 +245,32 @@ python tools/suggest_source_cleanup.py --output-dir output --sources config/sour
   --apply --confirm-disable --only source-a,source-b
 ```
 
+### 每周自动发现
+
+`tools/discover_new_sources.py` 由 `discover-sources.yml` 每周跑一次，只在全部门槛通过时写入 `config/sources.yaml`：
+
+- **候选来源**：GitHub Search API 3 组关键词，单次最多评估 15 个仓库/URL；只看非 fork、未归档、近 30 天有推送的公开仓库。仓库里没有合适的订阅文件时，会退到 README 里的白名单直链，链接指向的仓库也要过同一套信誉门槛。
+- **仓库信誉**：`stars >= 3`，或者建库满 30 天（`stars < 3` 也可以）；建库不满 30 天且不足 3 星的直接拒绝。
+- **链接白名单**：只收 `raw.githubusercontent.com`、`gist.githubusercontent.com`、`cdn.jsdelivr.net` 的 https 直链，拒绝带账号密码的链接、纯 IP、短链、百分号编码路径和跨目录路径，并复用 `core/fetcher.py` 的 SSRF 与逐跳重定向校验。
+- **去重**：跳过 `config/sources.yaml` 里已有的 URL，以及历史上被移除或停用过的 URL（从 `config/sources.yaml` 的提交历史重建，不依赖本地浅克隆）。历史超过回溯上限（默认 300 条提交）、读取失败或某个历史版本解析不了时本轮直接放弃，不用不完整的黑名单入库。查重按归一化口径（主机大小写、`:443` 这类默认端口不构成另一个源），与发现侧一致；带凭据（`user:pass@`）的 URL 按凭据区分——同主机同路径、不同凭据会取到不同订阅，不算重复。含日期模板（`%Y%m%d` 之类）的 URL 按原串比较：抓取前会展开成实际日期，`%Y` 与 `%y` 是两个不同主机。
+- **验真**：至少解析出 15 个有效节点。池外新节点里，最多挑 40 个先解析确认是公网地址（域名同时把 server 钉到该 IP，避免 DNS 重绑定；TLS 的 `server_name` 与 WS 的 Host 不变），能确认的不足 10 个就不放行；再从这些已确认的节点里抽最多 12 个用 sing-box 真测，至少 3 个通过且通过率不低于 10%。
+- **落库**：单次最多 3 个源，活跃源（`enabled != false`）封顶 120 个。新增条目带 `discovered: YYYY-MM-DD`，同时写 `output/source_discovery_log.json`（保留最近 30 次），写盘前必须通过 `tools/validate_config.py`。追加按 YAML 结构定位顶层 `sources` 列表的最后一个条目（块标量里的 `#` 行是值，不会被当注释），并在写入前核对已有条目逐条未变；`metadata` 下同名的 `sources` 键不会被误改。日志里的活跃源计数是**发现时的快照**：rebase 合入上游并发新增后，实际推送的活跃源可能比它多（推送前另有一道 120 上限检查）。本地 `--apply` 的写入顺序是「日志先落到临时文件 → 写配置 → 替换日志」，日志写不进去时不会动配置；替换失败要回滚时，也只在配置仍是本轮写出的版本时才回滚，否则保留人工改动并提示核对。
+
+本地只评估不写盘（默认 dry run，在仓库根运行，池子默认读 `output/all.urls`）：
+
+```bash
+python tools/discover_new_sources.py --singbox ./sing-box
+```
+
+确认结果后再加 `--apply` 才会写 `config/sources.yaml` 和长期日志 `output/source_discovery_log.json`。路径不在命令行传入：工具只读写这三个仓库内文件。
+
+> `--repo` 默认是 `LeilaoMi/AutoMergePublicNodes-Optimized`。在 fork 或本地副本里跑时要显式传 `--repo <owner>/<repo>`，否则历史黑名单读的是上游仓库的提交历史，你自己删掉的源可能被重新加回来。
+
+两类记录别混：
+
+- `output/source_discovery_log.json`：长期日志，只在**有新源入库**时追加一条，跟配置一起提交。
+- `output/source_discovery_report.json`：单次运行的完整报告（含每个候选的拒绝原因），每次运行都会生成，dry run 也有；本轮中止（历史读不全、没有池子快照、配置不是合法 UTF-8、sing-box 路径不可用等）时会写 `{"status": "error", "error": …}` 的失败报告，退出码仍非零。已被 `.gitignore` 排除，只在 Actions 运行的 artifact `source-discovery-report` 里查看。某一周零新增时，去那里看这一轮为什么没放进任何源。
+
 ---
 
 ## 项目结构
@@ -261,12 +289,14 @@ core/
   geo.py             IP 归属地（ip-api.com，带缓存）
   generator.py       生成各格式订阅
   stats.py           来源评分、趋势、稳定性
+  discovery.py       新源发现的判定链（信誉 / 白名单 / 净增量 / 容量）
   report.py / readme_updater.py  健康报告、更新 README 状态区
 tools/               审计、报告、源清理、源发现、本地筛选、诊断
 config/              订阅源、过滤规则、评分模板
 docs/                筛选页、源健康面板、客户端指南
 tests/               回归测试与协议样例
-.github/workflows/update.yml  自动运行
+.github/workflows/update.yml          每 6 小时更新节点
+.github/workflows/discover-sources.yml  每周自动发现新订阅源
 ```
 
 ---

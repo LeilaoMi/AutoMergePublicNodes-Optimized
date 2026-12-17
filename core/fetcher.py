@@ -272,6 +272,24 @@ async def fetch_source(session: aiohttp.ClientSession, src: Source, timeout: int
     return result
 
 
+async def fetch_text_validated(url: str, timeout: int = 15, retries: int = 1) -> tuple[bool, str, int]:
+    """抓取单个 URL 文本，复用 SSRF 解析与每一跳重定向校验。
+
+    与 :func:`fetch_all` 共用 :func:`_fetch_once`，因此调用方拿到的是同一套
+    协议/主机/重定向/大小上限检查；新源发现工具用它试抓候选源。
+    """
+    bad = validate_fetch_url(url)
+    if bad:
+        return False, bad, 0
+    connector = aiohttp.TCPConnector(limit=4, resolver=SsrfBlockingResolver())
+    headers = {
+        "User-Agent": "ClashforWindows/0.20.39 (clash-meta)",
+        "Accept": "*/*",
+    }
+    async with aiohttp.ClientSession(connector=connector, headers=headers) as session:
+        return await _fetch_one(session, url, timeout, retries=retries)
+
+
 async def fetch_all(sources: list[Source], concurrency: int = 30, timeout: int = 15,
                   overall_timeout: int = 120) -> list[FetchResult]:
     """并发抓取所有订阅源

@@ -2,6 +2,42 @@
 
 本项目所有 notable 变更记录于此。按时间倒序排列。
 
+## 2026-12-17 每周自动发现新订阅源
+
+- 新增 `discover-sources.yml`：每周日 20:00 UTC 搜一轮公开节点仓库，全部门槛通过才把新源直推默认分支，单次最多 3 个、活跃源封顶 120 个；手动运行默认 `dry_run`，只评估不写盘。
+- 新增 `core/discovery.py` 与 `tools/discover_new_sources.py`：仓库信誉（非 fork、近 30 天有推送、`stars >= 3` 或建库满 30 天）、链接白名单（只收 `raw.githubusercontent.com` / `gist.githubusercontent.com` / `cdn.jsdelivr.net` 的 https 直链）、试抓解析（至少 15 个节点）、净新增（池外节点里至少 10 个解析确认为公网地址）、抽样真测（至少 3 个通过且通过率 >= 10%）五道门槛，逐条记录判定原因。
+- 测前剔私网：指向私有/回环/云元数据地址的节点在计数前就被丢掉；池外节点先解析确认公网再把 `server` 钉到该 IP 送测（TLS `server_name`、WS 默认 Host 不变），避开 DNS 重绑定；确认不到 10 个公网新节点就不放行。
+- 历史黑名单从 `config/sources.yaml` 的提交历史重建（走 GitHub Contents API，不依赖完整 clone），历史上被移除或停用过的 URL 不会被再次引入；超过回溯上限（默认 300 条提交）或读取出错时本轮直接放弃，不用不完整的黑名单入库。
+- README 里指向别家仓库的直链，目标仓库也要过同一套信誉门槛，不能绕过星标与建库天数。
+- 池子按行切片解析，不受 `parse_content()` 的 10MB 截断影响，避免把池子尾部已有节点误当净新增。
+- 新增来源带 `discovered: YYYY-MM-DD` 标记，发现记录写入 `output/source_discovery_log.json`（保留最近 30 次）；写盘前必须通过 `tools/validate_config.py`，失败则整轮放弃，不弄脏默认分支。
+- `core/fetcher.py` 新增 `fetch_text_validated()`：复用现有 SSRF 解析与逐跳重定向校验的单 URL 抓取入口。
+- 追加新源现在能容忍 `sources:` 块里的注释：块内注释、`sources: # 注释`、`sources: []  # 注释` 都会先探测既有条目缩进再插入，追加后的配置仍是合法 YAML 且缩进一致（此前只加一行注释就会让周任务永久失败）。
+- 历史版本内容改为严格解码：base64 与 UTF-8 都用严格模式，内容为空或解不开直接报错中止本轮，不再把坏字节静默当成"这个版本没记录"而让已移除的源重新入库；README 读不完整只跳过该仓库。
+- 历史分页不再硬编码 10 页：页数由 `--history-commits` 推导，截断提示与实际拉取行为一致（此前调到 1000 以上也拉不到东西）。
+- 主机归一化统一到 `_url_repo()`（尾点、大小写），`cdn.jsdelivr.net./gh/owner/repo@…` 这种能过白名单的直链不再按 `gh/owner` 做信誉检查。
+- `discover-sources.yml` 在 rebase 之后、推送之前新增 `tools/check_active_sources.py` 复核活跃源数量未超过 120，超限则中止本轮（并发维护者的新增可能让结果越界）。
+- 新增 110 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
+- 追加新源时续行缩进只认映射键行：条目以 `- ignore_protocols:` 打头、嵌套列表缩进 4 空格时，新条目的 `name:` 不再被渲染成 4 空格（那样会让 YAML 非法，该配置永远加不进源）。
+- 历史黑名单对坏 YAML fail-closed：某个历史版本的 `config/sources.yaml` 解析不了时带 commit SHA 报错中止本轮，不再靠逐行兜底静默漏掉 `- https://…` 这类字符串条目。
+- 候选文件先过滤再占名额：路径带空格/百分号编码拼不出合法直链的文件、已配置的文件不再占用 `max_files_per_repo` 名额，也不会因为文件树非空就断掉 README 兜底。
+- `--apply` 写入顺序改为配置 + 日志同批提交：日志写不进去时回滚 `config/sources.yaml`，不在本地留下没有发现记录的新增源（重跑会把它当已知跳过，日志永远补不上）。
+- `tools/validate_config.py` 按归一化口径查重：`:443` 默认端口与主机大小写不再能把同一条 URL 换个写法绕过重复校验。
+- 归一化键保留 IPv6 主机的方括号：`[2001:db8::1]:1234` 与 `[2001:db8::1:1234]` 是两个端点，不会因为去括号而被误判成重复源（查重口径两侧共用）。
+- 「至少 15 个有效节点」按剔除私网/云元数据后的节点数算（与模块说明一致）：堆 5 个 `127.0.0.1` 不能再把只有 10 个公网节点的订阅送过门槛。
+- 追加新源的续行缩进固定为「条目缩进 + 2」，不再从既有行推断：`- url: >-` 的块标量内容行与 `- ignore_protocols:` 下的嵌套列表都不再把新条目带偏。
+- 历史分页区分三种情况：空数组才是「历史读完了」；非数组响应或缺 `sha` 的条目录错误且中止本轮，不再拿部分历史建黑名单。
+- README 兜底链接也改为先过已配置/信誉门槛再占候选名额（扫描上限 10 条），前两条链接已配置时第三条合格链接不再被埋没。
+- `--apply` 写入前重读配置：评估期间人工改过 `config/sources.yaml`（停用、删除、手加源）时拒绝写入并提示重跑，不用旧文本覆盖。
+- 发现中止时也写本次运行的失败报告（`status: error` + 原因），退出码仍非零；artifact 里不再只有旧的长期日志。
+- 发现日志的活跃源计数标注为发现时快照（`active_sources_counts_are_snapshot`）：rebase 合入上游并发新增后实际推送值可能更高。
+- 追加新源改用 YAML 节点定位：顶层 `sources` 键按根映射找（`metadata` 下同名的 `sources` 不再被误写），插入点取最后一个条目的结构化结束位置（块标量里的 `#` 行是值，不再被当注释——此前会把新条目插进块标量中间，静默改掉旧条目的 `name`）。
+- `_verify_appended` 除新增条目外还核对已有条目逐条未变，这类静默改动在写盘前就会被拦住。
+- 本地 `--apply` 写入顺序改为「日志先落临时文件 → 写配置 → 替换日志」：日志写不进去时根本不改配置；替换失败要回滚时，先重读配置，只在它仍是本轮写出的版本时才回滚，否则保留人工保存的改动并提示核对。
+- 可预期的运行失败也写本次失败报告：配置不是合法 UTF-8、`--singbox` 路径不可用时转成 `DiscoveryError`（外层再兜底 `OSError`/`UnicodeDecodeError`），不再只留一段 traceback。
+- 查重键保留 userinfo：同主机同路径、不同凭据的两个源不再被误判为重复；含日期模板（`%`）的 URL 按原串比较，`%Y` 与 `%y` 抓取时展开成不同主机，不会被主机小写化合成一个键。
+- 第八轮的失败报告测试改用本地错误（`--history-commits 0`）触发，不再依赖真实 GitHub 请求。
+
 ## 2026-11-04 Clash REALITY 开启 ML-KEM
 
 - 修复：Clash 输出的 VLESS REALITY 节点在 `reality-opts` 中加入 `support-x25519mlkem768: true`。Xray 26.9.8 起 REALITY 服务端要求 X25519MLKEM768，mihomo/FlClash 默认不发送会导致认证失败（FlClash #2877）。同时把 Clash 输出中 REALITY 节点的 `client-fingerprint` 统一为 `chrome`：mihomo 当前的 utls 只有 chrome 指纹带 ML-KEM，firefox/safari/ios/qq 和约一半的 random 即使开了开关也会失败（MetaCubeX/mihomo#3193）。代价是 chrome 指纹更易被 DPI 识别，且旧版 REALITY 服务端可能不接受 ML-KEM。非 REALITY 节点的指纹不变，sing-box 与 V2Ray 链接输出不变。
