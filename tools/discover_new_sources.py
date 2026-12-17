@@ -204,6 +204,8 @@ def prepare_context(
         config_text = config_path.read_text(encoding="utf-8")
     except OSError as exc:
         raise DiscoveryError(f"读取 {config_path} 失败：{exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise DiscoveryError(f"读取 {config_path} 失败：文件不是合法的 UTF-8（{exc}）") from exc
     if not sources_list_is_valid(config_text):
         raise DiscoveryError(f"{config_path} 里没有可解析的 sources 列表")
     entries = load_sources_entries(config_text)
@@ -544,10 +546,25 @@ def _comparable(value: Any) -> str:
     return str(value)
 
 
-def _verify_appended(config_text: str, entries: Sequence[Mapping[str, Any]]) -> None:
+def _entry_snapshot(entry: Mapping[str, Any]) -> dict[str, str]:
+    return {str(key): _comparable(value) for key, value in entry.items()}
+
+
+def _verify_appended(
+    config_text: str,
+    entries: Sequence[Mapping[str, Any]],
+    original_text: str | None = None,
+) -> None:
     parsed = load_sources_entries(config_text)
     if len(parsed) < len(entries) or not entries:
         raise DiscoveryError("追加后的配置里找不到新增条目")
+    if original_text is not None:
+        # 已有条目必须逐条不变：新条目插进块标量中间这类问题，只核对新增项是发现不了的
+        original = load_sources_entries(original_text)
+        if [_entry_snapshot(item) for item in parsed[: len(original)]] != [
+            _entry_snapshot(item) for item in original
+        ]:
+            raise DiscoveryError("追加新源时改动了已有条目，本次不写入")
     for expected, actual in zip(parsed[-len(entries):], entries, strict=True):
         rendered = {key: actual.get(key) for key in ("url", "name", "kind", "discovered")}
         if {key: _comparable(value) for key, value in rendered.items()} != {
@@ -586,12 +603,15 @@ def write_apply_outputs(
     log_path: Path,
     record: Mapping[str, Any],
 ) -> None:
-    """`--apply` 的两份写入：先对一遍盘上配置，再写配置，日志失败就回滚配置。
+    """`--apply` 的两份写入：先核对盘上配置，再把日志落到临时文件，最后才动配置。
 
     日志写不进去时（目录不可写、被同名文件占位）不能只把配置落盘：那个新源没有
     任何发现记录，重跑还会被当成“已知”跳过，日志永远补不上。Actions 那条路靠
-    步骤失败挡在前面，本地 `--apply` 没这层保护，所以这里自己回滚。
-    写入前重读一次配置：本轮评估期间人工改过的（停用、删除、手加源）不能被旧文本覆盖。
+    步骤失败挡在前面，本地 `--apply` 没这层保护，所以这次把日志先写进同目录的
+    临时文件：写不进去就在动配置之前中止。配置写成功后再替换日志，替换失败才回滚。
+    回滚前重读配置：写入之后人工改过的（比如把某个源设为 `enabled: false`）不能被
+    旧文本盖掉，那种情况保留当前配置并提示人工核对。
+    写入前重读一次配置：本轮评估期间人工改过的（停用、删除、手加源）也不能被旧文本覆盖。
     """
     log_text = dump_discovery_log(append_discovery_log(load_discovery_log(log_path), record))
     try:
@@ -602,20 +622,49 @@ def write_apply_outputs(
         raise DiscoveryError(
             f"{config_path} 在本轮评估期间被改动（可能有人手改了配置），本次不写入；请重跑 --apply"
         )
-    atomic_write(config_path, new_text)
+    temp_log = log_path.with_name(f"{log_path.name}.tmp")
     try:
-        atomic_write(log_path, log_text)
+        temp_log.parent.mkdir(parents=True, exist_ok=True)
+        temp_log.write_text(log_text, encoding="utf-8")
     except OSError as exc:
-        try:
-            atomic_write(config_path, original_text)
-        except OSError as rollback_exc:
-            raise DiscoveryError(
-                f"发现日志写入失败（{exc}），且回滚配置也失败（{rollback_exc}）："
-                f"{config_path} 已被改动，请手工恢复"
-            ) from exc
-        raise DiscoveryError(
-            f"发现日志写入失败（{exc}），已回滚 {config_path}，本轮不留无日志的新增源"
-        ) from exc
+        raise DiscoveryError(f"发现日志无法写入 {log_path}（{exc}），本次未改动配置") from exc
+    try:
+        atomic_write(config_path, new_text)
+    except OSError:
+        temp_log.unlink(missing_ok=True)
+        raise
+    try:
+        temp_log.replace(log_path)
+    except OSError as exc:
+        raise _rollback_config(config_path, original_text, new_text, exc) from exc
+    finally:
+        temp_log.unlink(missing_ok=True)
+
+
+def _rollback_config(config_path: Path, original_text: str, new_text: str, log_error: OSError) -> DiscoveryError:
+    """日志最终没落盘时回滚配置；但只在配置仍是本轮写出的版本时才回滚。"""
+    try:
+        current_text = config_path.read_text(encoding="utf-8")
+    except OSError as read_exc:
+        return DiscoveryError(
+            f"发现日志写入失败（{log_error}），且无法重读 {config_path}（{read_exc}）："
+            "请人工核对新增源与发现日志"
+        )
+    if current_text != new_text:
+        return DiscoveryError(
+            f"发现日志写入失败（{log_error}），且 {config_path} 在写入后又被改动："
+            "保留当前配置未回滚，请人工核对本轮新增源与发现日志"
+        )
+    try:
+        atomic_write(config_path, original_text)
+    except OSError as rollback_exc:
+        return DiscoveryError(
+            f"发现日志写入失败（{log_error}），且回滚配置也失败（{rollback_exc}）："
+            f"{config_path} 已被改动，请手工恢复"
+        )
+    return DiscoveryError(
+        f"发现日志写入失败（{log_error}），已回滚 {config_path}，本轮不留无日志的新增源"
+    )
 
 
 # ============================================================
@@ -759,7 +808,7 @@ async def run_discovery(
     else:
         entries = [build_source_entry(source, today) for source in accepted]
         new_text = append_source_entries(context.config_text, entries)
-        _verify_appended(new_text, entries)
+        _verify_appended(new_text, entries, context.config_text)
         validate_candidate_config(context.config_path, new_text)
         write_apply_outputs(context.config_path, context.config_text, new_text, LOG_PATH, record)
         written = True
@@ -797,12 +846,16 @@ def passed_flags(nodes: Sequence[Node], results: Sequence[TestResult]) -> list[b
 
 def make_node_tester(sb_path: str, concurrency: int, min_latency_ms: float, test_timeout: float) -> Callable[[Sequence[Node]], Awaitable[Sequence[bool]]]:
     async def _test(nodes: Sequence[Node]) -> Sequence[bool]:
-        tester = SingBoxTester(
-            sb_path=sb_path,
-            concurrency=max(1, concurrency),
-            min_latency_ms=min_latency_ms,
-            test_one_timeout=test_timeout,
-        )
+        try:
+            tester = SingBoxTester(
+                sb_path=sb_path,
+                concurrency=max(1, concurrency),
+                min_latency_ms=min_latency_ms,
+                test_one_timeout=test_timeout,
+            )
+        except OSError as exc:
+            # 缺 sing-box/路径不可执行是可预期的运行失败：转成 DiscoveryError 才会写下本次失败报告
+            raise DiscoveryError(f"sing-box 不可用（{sb_path}）：{exc}") from exc
         return passed_flags(nodes, await tester.test_all(list(nodes)))
 
     return _test
@@ -864,6 +917,12 @@ def main() -> int:
         # 中止也要留一份当次报告：README 承诺单次报告每次运行都有（dry run 也有），
         # 否则 artifact 里第一次失败什么都看不到，只能去翻旧日志
         write_failure_report(exc)
+        return 1
+    except (OSError, UnicodeDecodeError) as exc:
+        # 兜底：配置、日志、池子文件这类 IO 失败同样是“这一轮没跑完”，别只留 traceback
+        failure = DiscoveryError(f"运行中止：{exc}")
+        print(f"::error::{failure}", file=sys.stderr)
+        write_failure_report(failure)
         return 1
     # 报告固定写到 output/ 下（已在 .gitignore 里排除），交给 Actions artifact 展示
     atomic_write(REPORT_PATH, json.dumps(report, ensure_ascii=False, indent=2) + "\n")

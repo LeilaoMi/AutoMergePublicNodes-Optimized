@@ -505,38 +505,84 @@ def _render_source_items(
     return lines
 
 
-def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, int] | None:
+def _sources_key_line(lines: list[str]) -> int | None:
+    """定位顶层 `sources` 键所在行（0 基）。
+
+    用 YAML 根映射判断，不认嵌套映射里的同名键：`metadata: {sources: []}` 在前时，按正则
+    找「第一个 sources:」会把新源追加到 metadata 下面，而校验器读的是顶层列表。
+    文档解析不了（重复键等）时回退到正则，此时追加本来也只能 fail-closed。
+    """
+    try:
+        root = yaml.compose("".join(lines))
+    except yaml.YAMLError:
+        root = None
+    if isinstance(root, yaml.MappingNode):
+        for key_node, _ in root.value:
+            if isinstance(key_node, yaml.ScalarNode) and key_node.value == "sources":
+                return key_node.start_mark.line
+        return None
+    return next((i for i, line in enumerate(lines) if _SOURCES_KEY_RE.match(line.rstrip("\n"))), None)
+
+
+def _sources_last_item_end_line(config_text: str) -> int | None:
+    """`sources` 列表最后一个条目最后一行内容所在行（0 基）。
+
+    按 YAML 标量节点的结束位置算，不逐行猜注释：块标量里的 `# second` 是值的一部分，
+    当注释跳过会把新条目插进块标量中间，静默改掉已有条目；条目之后更深缩进的注释行
+    则接在块尾，留给下一个键。容器节点的 end_mark 会被尾部注释拉到文件末尾，所以只取
+    标量节点的结束位置。
+    """
+    try:
+        root = yaml.compose(config_text)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    node = next(
+        (value for key, value in root.value if isinstance(key, yaml.ScalarNode) and key.value == "sources"),
+        None,
+    )
+    if not isinstance(node, yaml.SequenceNode) or not node.value:
+        return None
+    last_line = -1
+    stack: list[yaml.Node] = [node.value[-1]]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, yaml.ScalarNode):
+            # column == 0 说明标量在上一行末结束（行尾换行把结束位置推到了下一行开头）
+            last_line = max(last_line, current.end_mark.line - (1 if current.end_mark.column == 0 else 0))
+        elif isinstance(current, yaml.MappingNode):
+            stack.extend(value for _, value in current.value)
+            stack.extend(key for key, _ in current.value)
+        elif isinstance(current, yaml.SequenceNode):
+            stack.extend(current.value)
+    return last_line if last_line >= 0 else None
+
+
+def _sources_block_layout(config_text: str, lines: list[str], key_index: int) -> tuple[str, str, int] | None:
     """探测 `sources:` 块的条目缩进与插入行号（续行缩进固定为条目缩进 + 2）。
 
-    注释与空行不参与 YAML 结构，既不打断块也不当插入点：新条目始终紧跟在最后一个
-    条目的最后一行之后，块尾注释（多半属于下一个键）留在原位。
+    条目缩进取块里的第一条条目行；插入点取最后一个条目的结构化结束位置（见
+    `_sources_last_item_end_line`），块尾注释留在原位。
     续行缩进不根据既有行推断：块标量的内容行（`- url: >-` 下一行的 4 空格）与嵌套
     列表项（`- ignore_protocols:` 下面的 `    - ssr`）都会把推断带偏，渲染出非法 YAML。
     YAML 里 `- url:` 的兄弟键只能落在条目缩进 + 2 这一列，直接按它写就对了。
     块里还没有条目时返回 None，调用方据此按键缩进自己定。
     """
     item_indent: str | None = None
-    insert_at = key_index + 1
     for index in range(key_index + 1, len(lines)):
         stripped = lines[index].strip()
         if not stripped or stripped.startswith("#"):
             continue
-        indent = _indent_of(lines[index])
-        if item_indent is None:
-            if not stripped.startswith("-"):
-                break
-            item_indent = indent
-            insert_at = index + 1
-            continue
-        if len(indent) > len(item_indent) and indent.startswith(item_indent):
-            insert_at = index + 1
-        elif indent == item_indent and stripped.startswith("-"):
-            insert_at = index + 1
-        else:
-            break
+        if stripped.startswith("-"):
+            item_indent = _indent_of(lines[index])
+        break
     if item_indent is None:
         return None
-    return item_indent, f"{item_indent}  ", insert_at
+    end_line = _sources_last_item_end_line(config_text)
+    if end_line is None:
+        return None
+    return item_indent, f"{item_indent}  ", end_line + 1
 
 
 def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]) -> str:
@@ -548,7 +594,7 @@ def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]
     if not entries:
         return config_text
     lines = config_text.splitlines(keepends=True)
-    key_index = next((i for i, line in enumerate(lines) if _SOURCES_KEY_RE.match(line.rstrip("\n"))), None)
+    key_index = _sources_key_line(lines)
     if key_index is None:
         raise DiscoveryError("配置里没有 sources 键，无法追加")
     key_match = _SOURCES_KEY_RE.match(lines[key_index].rstrip("\n"))
@@ -571,7 +617,7 @@ def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]
     if value:
         raise DiscoveryError(f"sources 不是块列表（{value}），无法安全追加")
 
-    layout = _sources_block_layout(lines, key_index)
+    layout = _sources_block_layout(config_text, lines, key_index)
     if layout is None:
         item_indent, continuation_indent, insert_at = f"{key_indent}  ", f"{key_indent}    ", key_index + 1
     else:

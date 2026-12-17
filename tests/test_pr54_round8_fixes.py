@@ -309,6 +309,7 @@ class R8_6ApplyOverwriteTests(unittest.TestCase):
 
 class R8_7FailureReportTests(unittest.TestCase):
     def test_aborted_run_writes_failure_report(self) -> None:
+        # 用本地错误（--history-commits 0）触发中止：不发任何 GitHub 请求，测试不依赖网络
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, ignore_errors=True)
         (work / "config").mkdir()
@@ -320,14 +321,13 @@ class R8_7FailureReportTests(unittest.TestCase):
             [
                 sys.executable,
                 str(ROOT / "tools/discover_new_sources.py"),
-                "--repo",
-                "LeilaoMi/definitely-not-exists-xyz",
+                "--history-commits",
+                "0",
             ],
             capture_output=True,
             text=True,
             cwd=work,
             timeout=180,
-            env={**os.environ, "GITHUB_TOKEN": "", "GH_TOKEN": ""},
         )
         self.assertEqual(result.returncode, 1)
         report = work / "output/source_discovery_report.json"
