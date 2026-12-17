@@ -1,6 +1,6 @@
 # 订阅源质量评分
 
-生成时间：2026-12-17 21:59:54
+生成时间：2026-12-17 22:21:06
 
 ## 摘要
 
@@ -16,9 +16,9 @@
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 429 | 410 | 19 | 0.956 | 1950 | 0 |
-| mheidari-all | 0.947 | prefer | 299 | 260 | 39 | 0.87 | 15346 | 0 |
-| Surfboard-tg-mixed | 0.924 | prefer | 30 | 26 | 4 | 0.867 | 8208 | 0 |
+| Au1rxx-base64 | 1.0 | prefer | 432 | 414 | 18 | 0.958 | 1950 | 0 |
+| mheidari-all | 0.956 | prefer | 248 | 218 | 30 | 0.879 | 15346 | 0 |
+| Surfboard-tg-mixed | 0.939 | prefer | 282 | 243 | 39 | 0.862 | 8208 | 0 |
 
 ## 建议降权
 
@@ -32,12 +32,12 @@
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 429 | 410 | 19 | 0.956 | 1950 | 0 |
-| mheidari-all | 0.947 | prefer | 299 | 260 | 39 | 0.87 | 15346 | 0 |
-| Surfboard-tg-mixed | 0.924 | prefer | 30 | 26 | 4 | 0.867 | 8208 | 0 |
-| xiaoji235-airport-v2ray-all | 0.335 | observe | 1 | 1 | 0 | 1.0 | 6732 | 0 |
-| tg-LonUp_M | 0.317 | observe | 2 | 2 | 0 | 1.0 | 132 | 0 |
-| SoliSpirit-all | 0.255 | observe | 0 | 0 | 0 | None | 12815 | 0 |
+| Au1rxx-base64 | 1.0 | prefer | 432 | 414 | 18 | 0.958 | 1950 | 0 |
+| mheidari-all | 0.956 | prefer | 248 | 218 | 30 | 0.879 | 15346 | 0 |
+| Surfboard-tg-mixed | 0.939 | prefer | 282 | 243 | 39 | 0.862 | 8208 | 0 |
+| xiaoji235-airport-v2ray-all | 0.391 | observe | 2 | 2 | 0 | 1.0 | 6732 | 0 |
+| tg-LonUp_M | 0.26 | observe | 1 | 1 | 0 | 1.0 | 132 | 0 |
+| SoliSpirit-all | 0.255 | observe | 0 | 0 | 0 | None | 12826 | 0 |
 | barry-far-vless | 0.255 | observe | 0 | 0 | 0 | None | 5287 | 0 |
 | Surfboard-tg-vless | 0.255 | observe | 0 | 0 | 0 | None | 5081 | 0 |
 | 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | 0 | 0 | None | 4675 | 0 |
@@ -90,7 +90,7 @@
 | tg-freeiranianv2rey | 0.175 | observe | 0 | 0 | 0 | None | 9 | 0 |
 | tg-DarkVPNpro | 0.175 | observe | 0 | 0 | 0 | None | 11 | 0 |
 | tg-ISVvpn | 0.175 | observe | 0 | 0 | 0 | None | 12 | 0 |
-| tg-v2ray_free_conf | 0.176 | observe | 0 | 0 | 0 | None | 13 | 0 |
+| tg-v2ray_free_conf | 0.175 | observe | 0 | 0 | 0 | None | 12 | 0 |
 | freefq | 0.176 | observe | 0 | 0 | 0 | None | 14 | 0 |
 | tg-DirectVPN | 0.176 | observe | 0 | 0 | 0 | None | 14 | 0 |
 | tg-PrivateVPNs | 0.176 | observe | 0 | 0 | 0 | None | 14 | 0 |
