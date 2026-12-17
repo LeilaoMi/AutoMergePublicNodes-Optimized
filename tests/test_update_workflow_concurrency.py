@@ -156,6 +156,21 @@ class WorkflowSandbox:
         (self.upd / "output" / "stats.json").write_text(stats + "\n", encoding="utf-8")
         (self.upd / "output" / "verified.txt").write_text("new-nodes\n", encoding="utf-8")
 
+    def upstream_renames_source(self, old_url: str, new_url: str) -> None:
+        """上游（维护者）改了一条源的 URL，并同时改了产物：这一轮冲突只会落在 output/。"""
+        path = self.disc / "config" / "sources.yaml"
+        text = path.read_text(encoding="utf-8")
+        if old_url not in text:
+            raise AssertionError(f"种子配置里没有 {old_url}")
+        path.write_text(text.replace(old_url, new_url), encoding="utf-8")
+        (self.disc / "output" / "stats.json").write_text('{"round": "upstream"}\n', encoding="utf-8")
+        self.git("add", "-A", cwd=self.disc)
+        self.git("commit", "-qm", "chore(sources): rename", cwd=self.disc)
+        self.git("push", "-q", "origin", "HEAD:main", cwd=self.disc)
+
+    def origin_main_sha(self) -> str:
+        return self.git("rev-parse", "main", cwd=self.origin).stdout.strip()
+
     def reject_next_push(self) -> None:
         """让 origin 拒绝一次推送，模拟 rebase 之后上游又前进（push 非快进被拒）。"""
         hook = self.origin / "hooks" / "pre-receive"
@@ -260,6 +275,18 @@ class CommitPushConcurrencyTests(unittest.TestCase):
         entries: dict[str, dict[str, Any]] = {entry["url"]: entry for entry in self.sandbox.remote_entries()}
         self.assertIn(NEW_URL, entries)
         self.assertIs(entries[TAIL_URL]["enabled"], False)
+
+    def test_refuses_when_product_conflict_hides_bad_config_merge(self) -> None:
+        """只有产物冲突时，git 会把「停用旧 URL」干净地贴到上游改名后的新 URL 上；推送前必须拦住。"""
+        self.sandbox.upstream_renames_source(DEAD_URL, "https://example.com/renamed.txt")
+        upstream_head = self.sandbox.origin_main_sha()
+        self.sandbox.update_round({DEAD_URL})
+
+        result = self.sandbox.run_commit_push()
+
+        self.assertNotEqual(result.returncode, 0, f"应当拒绝推送：\nstdout:\n{result.stdout}")
+        self.assertIn("对不上，拒绝推送", result.stdout)
+        self.assertEqual(self.sandbox.origin_main_sha(), upstream_head, "默认分支不应被这次错误合入推动")
 
     def test_unreadable_upstream_config_fails_closed(self) -> None:
         """上游配置解析不了时中止本轮推送，不静默推一份丢掉上游内容的配置。"""

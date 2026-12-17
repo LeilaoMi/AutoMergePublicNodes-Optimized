@@ -242,6 +242,59 @@ sources:
         self.assertEqual(len(payload["sources"]), 1)
         self.assertIs(payload["sources"][0]["enabled"], False)
 
+    def test_check_accepts_equivalent_url_spelling(self) -> None:
+        """磁盘与合并结果只差等价写法（`:443`）时不算不一致，不能因此拒绝发布。"""
+        base = "sources:\n- url: https://example.com/a.txt\n  name: a\n  kind: url\n"
+        theirs = "sources:\n- url: https://example.com:443/a.txt\n  name: a\n  kind: url\n"
+        self.write_snapshots(base, base, theirs)
+        self.sources_path().write_text(base, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 0, stdout)
+
+    def test_check_fails_when_actual_has_extra_source(self) -> None:
+        """本轮删除的源没被应用（磁盘还留着）时 `--check` 要失败，不能只打一条警告。"""
+        ours = _dump([{"url": "https://example.com/a.txt", "name": "a", "kind": "url"}])
+        self.write_snapshots(BASE, ours, BASE)
+        self.sources_path().write_text(BASE, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 1, stdout)
+        self.assertIn("合并结果之外的源", stdout)
+        self.assertIn("https://example.com/b.txt", stdout)
+
+    def test_keeps_date_template_sources_separate(self) -> None:
+        """主机模板只有大小写不同的两条源（`%Y` / `%y`）是两条源，停用不能广播给另一条。"""
+        upper = {"url": "https://%Y.example.com/a.txt", "name": "upper", "kind": "url"}
+        lower = {"url": "https://%y.example.com/a.txt", "name": "lower", "kind": "url"}
+        base = _dump([upper, lower])
+        ours = _dump([upper, dict(lower, enabled=False)])
+        self.write_snapshots(base, ours, base)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        entries = {entry["url"]: entry for entry in yaml.safe_load(self.sources_path().read_text(encoding="utf-8"))["sources"]}
+        self.assertIs(entries["https://%y.example.com/a.txt"]["enabled"], False)
+        self.assertNotIn("enabled", entries["https://%Y.example.com/a.txt"], stdout)
+
+    def test_keeps_sources_with_different_credentials_separate(self) -> None:
+        """同主机同路径、但凭据不同的两条源也不能合成一条，停用只落到本轮的条目上。"""
+        first = {"url": "https://u1:p1@example.com/a.txt", "name": "first", "kind": "url"}
+        second = {"url": "https://u2:p2@example.com/a.txt", "name": "second", "kind": "url"}
+        base = _dump([first, second])
+        ours = _dump([dict(first, enabled=False), second])
+        self.write_snapshots(base, ours, base)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        entries = {entry["url"]: entry for entry in yaml.safe_load(self.sources_path().read_text(encoding="utf-8"))["sources"]}
+        self.assertIs(entries["https://u1:p1@example.com/a.txt"]["enabled"], False)
+        self.assertNotIn("enabled", entries["https://u2:p2@example.com/a.txt"], stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

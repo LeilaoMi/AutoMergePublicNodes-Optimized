@@ -29,7 +29,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.discovery import normalize_source_url, parse_sources_config  # noqa: E402
+from core.discovery import normalize_source_url, parse_sources_config, source_identity  # noqa: E402
 
 EXIT_OK = 0
 EXIT_MISMATCH = 1
@@ -50,7 +50,9 @@ def _identity(entry: Mapping[str, Any]) -> str | None:
     url = entry.get("url")
     if not isinstance(url, str) or not url.strip():
         return None
-    return normalize_source_url(url)
+    # 与 validate_config 同一套身份：凭据与日期模板都要能把两条源分开，
+    # 否则一条源的停用会被按键广播给配置契约认为是另一条的源
+    return source_identity(url)
 
 
 def _disabled(entry: Mapping[str, Any]) -> bool:
@@ -171,12 +173,28 @@ def describe(stats: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _same_url_text(actual_url: Any, expected_url: Any) -> bool:
+    """两个 URL 写法是不是同一个端点：等价写法（`:443`、主机大小写）不算差异。
+
+    含日期模板时按原串比：`%Y` 与 `%y` 展开成不同的主机，不能归成一个。
+    """
+    if not isinstance(actual_url, str) or not isinstance(expected_url, str):
+        return actual_url == expected_url
+    if "%" in actual_url or "%" in expected_url:
+        return actual_url.strip() == expected_url.strip()
+    return normalize_source_url(actual_url.strip()) == normalize_source_url(expected_url.strip())
+
+
 def _field_differences(actual: Mapping[str, Any], expected: Mapping[str, Any]) -> list[str]:
     """同一 URL 下哪些键对不上，包含被删掉的键。`enabled` 缺省为 True，按语义比较。"""
     differences: list[str] = []
     for key in sorted(set(actual) | set(expected)):
         if key == "enabled":
             if _disabled(actual) != _disabled(expected):
+                differences.append(key)
+            continue
+        if key == "url" and key in actual and key in expected:
+            if not _same_url_text(actual[key], expected[key]):
                 differences.append(key)
             continue
         if actual.get(key, _MISSING) != expected.get(key, _MISSING):
@@ -231,8 +249,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"::error::{exc}")
             return EXIT_BAD_INPUT
         if extra:
-            print(f"::warning::{SOURCES_PATH} 里有合并结果之外的源：{', '.join(extra)}")
-        if missing or changed:
+            for url in extra:
+                print(f"::error::{SOURCES_PATH} 里有合并结果之外的源：{url}")
+        if missing or changed or extra:
             for url in missing:
                 print(f"::error::rebase 后少了上游的源：{url}")
             for url, differences in changed.items():

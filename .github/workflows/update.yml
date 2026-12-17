@@ -344,6 +344,14 @@ jobs:
                   echo "::error::rebase failed; refusing to force push automatically"
                   exit 1
                 fi
+                # 产物冲突的这条路径里 config/sources.yaml 可能已经被 git 干净地合错了
+                # （例：本轮禁用的源刚好被上游改了 URL，两处改动不在同一行，git 不报冲突），
+                # 所以推送前要和无冲突路径过同一道门，不能只校验“配置自己冲突”的情况
+                if ! python tools/merge_sources_on_rebase.py --check; then
+                  echo "::error::rebase 后的 config/sources.yaml 与本轮改动 + 上游版本对不上，拒绝推送"
+                  exit 1
+                fi
+                validate_sources_config
                 if git push origin HEAD:"$BRANCH"; then
                   break
                 fi
