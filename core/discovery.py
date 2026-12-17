@@ -196,6 +196,29 @@ def normalize_source_url(url: str) -> str:
     return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
 
 
+def source_identity(url: str) -> str:
+    """配置契约承认的「同一条源」身份：`validate_config` 查重与 rebase 合并都按它分条。
+
+    只做归一化不够，配置契约自己承认两类例外：
+    - userinfo 参与身份：同主机同路径、不同凭据会取到不同订阅（抓取时 aiohttp 会用这份凭据），
+      不能算重复；
+    - 含日期模板（`%`）的 URL 按原串比较：抓取前会 `strftime` 展开（`core/fetcher.py`），
+      主机里的 `%Y` 与 `%y` 展开成 2026 / 26 两个不同主机，主机小写化会把它们合成一个键。
+
+    合并侧另写一套身份规则就会和查重脱节：`--write` 会把一条源的停用按归一化键广播给
+    配置契约认为是另一条的源，而 `validate_config` 拦不住。
+    """
+    stripped = url.strip()
+    if "%" in stripped:
+        return stripped
+    identity = normalize_source_url(stripped) or stripped
+    try:
+        userinfo = urlsplit(stripped).netloc.rpartition("@")[0]
+    except ValueError:
+        return identity
+    return f"{userinfo}@{identity}" if userinfo else identity
+
+
 def url_rejection_reason(url: str) -> str | None:
     """订阅 URL 的准入检查；返回 None 表示可进入试抓。"""
     raw = url.strip()

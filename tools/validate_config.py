@@ -8,13 +8,12 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
-from core.discovery import normalize_source_url
+from core.discovery import source_identity
 
 SUPPORTED_KINDS = {"url", "dynamic", "list"}
 SUPPORTED_PROTOCOLS = {
@@ -34,24 +33,8 @@ def _add(errors: list[str], msg: str) -> None:
 
 
 def _url_identity(url: str) -> str:
-    """查重口径与发现侧一致：`:443` 等默认端口与主机大小写不构成另一个源。
-
-    两边各写一套归一化就会脱节：维护者把同一条直链换个写法加进来，`validate_config` 不报，
-    发现侧去重却是同一个 URL。两处例外：
-    - userinfo 参与身份：同主机同路径、不同凭据会取到不同订阅（抓取时 aiohttp 会用这份凭据），
-      不能算重复；
-    - 含日期模板（`%`）的 URL 按原串比较：抓取前会 `strftime` 展开（`core/fetcher.py`），
-      主机里的 `%Y` 与 `%y` 展开成 2026 / 26 两个不同主机，主机小写化会把它们合成一个键。
-    """
-    stripped = url.strip()
-    if "%" in stripped:
-        return stripped
-    identity = normalize_source_url(stripped) or stripped
-    try:
-        userinfo = urlsplit(stripped).netloc.rpartition("@")[0]
-    except ValueError:
-        return identity
-    return f"{userinfo}@{identity}" if userinfo else identity
+    """查重口径：与发现侧共用 `core.discovery.source_identity`，不另写一套。"""
+    return source_identity(url)
 
 
 def validate_sources(path: str) -> list[str]:
