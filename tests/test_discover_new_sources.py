@@ -521,7 +521,7 @@ class CapacityAndConfigTests(unittest.TestCase):
     def test_historical_removed_urls(self):
         old = "sources:\n- url: https://a/1\n- url: https://a/2\n"
         current = "sources:\n- url: https://a/2\n"
-        self.assertEqual(historical_removed_urls([old], current), {"https://a/1"})
+        self.assertEqual(historical_removed_urls([("sha-old", old)], current), {"https://a/1"})
 
     def test_historical_removed_urls_without_history(self):
         current = "sources:\n- url: https://a/2\n"

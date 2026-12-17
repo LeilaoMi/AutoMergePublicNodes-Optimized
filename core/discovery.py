@@ -297,16 +297,27 @@ def score_tree_path(path: str, size: int) -> int | None:
     return score
 
 
-def select_candidate_paths(files: Sequence[TreeFile], *, max_paths: int) -> list[str]:
-    if max_paths <= 0:
-        return []
+def rank_candidate_paths(files: Sequence[TreeFile]) -> list[str]:
+    """按分数排好序的候选文件（不截断）。
+
+    名额必须等 URL 白名单、黑名单与已配置过滤都做完再截：先截再过滤会让一两个
+    拼出 `%20` 或已存在的文件占满名额，合格文件与 README 兜底都轮不到。
+    """
     scored: list[tuple[int, str]] = []
     for item in files:
         score = score_tree_path(item.path, item.size)
         if score is not None:
             scored.append((score, item.path))
     scored.sort(key=lambda pair: (-pair[0], pair[1]))
-    return [path for _, path in scored[:max_paths]]
+    return [path for _, path in scored]
+
+
+def select_candidate_paths(files: Sequence[TreeFile], *, max_paths: int) -> list[str]:
+    """按分数取前 N 个候选文件。发现流程不用它：那边要先过滤 URL 再占名额，
+    走的是 :func:`rank_candidate_paths`；这里保留纯排序+截断的版本供断言风格使用。"""
+    if max_paths <= 0:
+        return []
+    return rank_candidate_paths(files)[:max_paths]
 
 
 def build_raw_url(repo_full_name: str, branch: str, path: str) -> str:
@@ -493,6 +504,8 @@ def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, i
 
     注释与空行不参与 YAML 结构，既不打断块也不当插入点：新条目始终紧跟在最后一个
     条目的最后一行之后，块尾注释（多半属于下一个键）留在原位。
+    续行缩进只认映射键行：`- ignore_protocols:` 下面嵌套的 `    - ssr` 是列表项，
+    拿它的缩进渲染新条目的 `name:` 会得到非法 YAML。
     块里还没有条目时返回 None，调用方据此按键缩进自己定。
     """
     item_indent: str | None = None
@@ -510,8 +523,10 @@ def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, i
             insert_at = index + 1
             continue
         if len(indent) > len(item_indent) and indent.startswith(item_indent):
-            if continuation_indent is None:
-                continuation_indent = indent  # 沿用既有条目的续行缩进
+            if continuation_indent is None and not stripped.startswith("-"):
+                # 只认映射键行（`url:` / `name:` / `ignore_protocols:`）的缩进；
+                # `- ignore_protocols:` 下面的嵌套列表项更深一层，不能当续行缩进
+                continuation_indent = indent
             insert_at = index + 1
         elif indent == item_indent and stripped.startswith("-"):
             insert_at = index + 1
@@ -574,24 +589,33 @@ def sources_list_is_valid(config_text: str) -> bool:
     return isinstance(payload, dict) and isinstance(payload.get("sources"), list)
 
 
-def load_sources_entries(config_text: str) -> list[Mapping[str, Any]]:
-    """把 sources.yaml 解析成映射列表；字符串条目按 url 归一成映射。无法解析时返回空列表。"""
+def parse_sources_config(config_text: str) -> tuple[bool, list[Mapping[str, Any]]]:
+    """解析 sources.yaml，返回 (结构是否可用, 条目列表)。
+
+    合法的空列表（`sources: []`）与解析失败必须分开：前者可以继续发现第一个源，
+    后者说明这份文本不能用来判定黑名单——历史版本这一侧要据此 fail-closed。
+    """
     try:
         payload = yaml.safe_load(config_text)
     except yaml.YAMLError:
-        return []
+        return False, []
     if not isinstance(payload, dict):
-        return []
+        return False, []
     raw_entries = payload.get("sources")
     if not isinstance(raw_entries, list):
-        return []
+        return False, []
     entries: list[Mapping[str, Any]] = []
     for entry in raw_entries:
         if isinstance(entry, str):
             entries.append({"url": entry})
         elif isinstance(entry, dict):
             entries.append(entry)
-    return entries
+    return True, entries
+
+
+def load_sources_entries(config_text: str) -> list[Mapping[str, Any]]:
+    """把 sources.yaml 解析成映射列表；字符串条目按 url 归一成映射。无法解析时返回空列表。"""
+    return parse_sources_config(config_text)[1]
 
 
 def _urls_from_lines(config_text: str) -> set[str]:
@@ -609,16 +633,20 @@ def _urls_from_lines(config_text: str) -> set[str]:
     return {url for url in urls if url}
 
 
-def extract_source_urls(config_text: str) -> set[str]:
-    entries = load_sources_entries(config_text)
-    if not entries:
-        return _urls_from_lines(config_text)
+def _urls_from_entries(entries: Iterable[Mapping[str, Any]]) -> set[str]:
     urls: set[str] = set()
     for entry in entries:
         url = entry.get("url")
         if isinstance(url, str) and url.strip():
             urls.add(normalize_source_url(url))
     return urls
+
+
+def extract_source_urls(config_text: str) -> set[str]:
+    parsed, entries = parse_sources_config(config_text)
+    if not parsed:
+        return _urls_from_lines(config_text)
+    return _urls_from_entries(entries)
 
 
 def disabled_source_urls(config_text: str) -> set[str]:
@@ -632,11 +660,24 @@ def disabled_source_urls(config_text: str) -> set[str]:
     return urls
 
 
-def historical_removed_urls(historical_texts: Iterable[str], current_text: str) -> set[str]:
-    """历史上出现过、现在已不在配置里的 URL：这些是曾被移除或停用过的源。"""
+def historical_removed_urls(
+    revisions: Iterable[tuple[str, str]], current_text: str
+) -> set[str]:
+    """历史上出现过、现在已不在配置里的 URL：这些是曾被移除或停用过的源。
+
+    `revisions` 是 (commit SHA, 该版本的配置文本)。某个历史版本解析不了就说明黑名单
+    重建不完整（`- https://…` 这类字符串条目会整条漏掉），此时带 SHA 抛错中止本轮，
+    不拿不完整的黑名单入库。
+    """
     ever_present: set[str] = set()
-    for text in historical_texts:
-        ever_present |= extract_source_urls(text)
+    for sha, text in revisions:
+        parsed, entries = parse_sources_config(text)
+        if not parsed:
+            raise DiscoveryError(
+                f"历史版本 {sha} 的 sources.yaml 无法解析，黑名单无法保证完整，本轮不入库；"
+                "请修复该提交里的配置后重试"
+            )
+        ever_present |= _urls_from_entries(entries)
     return ever_present - extract_source_urls(current_text)
 
 

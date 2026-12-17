@@ -53,8 +53,8 @@ from core.discovery import (
     load_discovery_log,
     load_sources_entries,
     normalize_source_url,
+    rank_candidate_paths,
     repo_rejection_reason,
-    select_candidate_paths,
     select_sample,
     sources_list_is_valid,
     unique_source_name,
@@ -214,11 +214,11 @@ def prepare_context(
             f"{repo_config_path} 的提交历史超过 {history_commits} 条没读完，"
             "黑名单无法保证完整，本轮不入库；请调大 --history-commits"
         )
-    history_texts: list[str] = []
+    history_revisions: list[tuple[str, str]] = []
     for sha in history.shas:
         text = client.file_text(repo, repo_config_path, sha)
         if text:
-            history_texts.append(text)
+            history_revisions.append((sha, text))
         if len(client.errors) > errors_before:
             break  # 不在注定失败的请求上继续等待
     if len(client.errors) > errors_before:
@@ -227,7 +227,7 @@ def prepare_context(
             f"历史黑名单读取失败（{client.errors[errors_before]}），本轮不入库；"
             "请等下次定时运行重试"
         )
-    removed_urls = historical_removed_urls(history_texts, config_text)
+    removed_urls = historical_removed_urls(history_revisions, config_text)
     pool_paths = resolve_pool_paths()
     pool_fingerprints = load_pool_fingerprints(pool_paths)
     if not pool_fingerprints:
@@ -302,17 +302,25 @@ def _repo_candidates(
         # raw 链接里带斜杠的分支名无法与路径区分，拼出来的 URL 会被白名单当成编码路径拒掉
         stats["branch-with-slash"] += 1
         return []
-    paths = select_candidate_paths(client.list_tree(repo.full_name, repo.default_branch), max_paths=policy.max_files_per_repo)
+    paths = rank_candidate_paths(client.list_tree(repo.full_name, repo.default_branch))
     candidates: list[Candidate] = []
-    if paths:
-        for path in paths:
-            url = build_raw_url(repo.full_name, repo.default_branch, path)
-            key = normalize_source_url(url)
-            if key in seen:
-                stats["known-url"] += 1
-                continue
-            seen.add(key)
-            candidates.append(Candidate(url=url, repo=repo.full_name, path=path, origin="tree"))
+    for path in paths:
+        url = build_raw_url(repo.full_name, repo.default_branch, path)
+        reason = url_rejection_reason(url)
+        if reason:
+            # 拼出来就过不了白名单的文件（路径带空格、百分号编码等）不占名额，
+            # 否则 `sub extra.yaml` 这种会把 `nodes.txt` 挤掉，连 README 兜底也轮不到
+            stats[f"file-{reason.split(':')[0]}"] += 1
+            continue
+        key = normalize_source_url(url)
+        if key in seen:
+            stats["known-url"] += 1
+            continue
+        seen.add(key)
+        candidates.append(Candidate(url=url, repo=repo.full_name, path=path, origin="tree"))
+        if len(candidates) >= policy.max_files_per_repo:
+            break
+    if candidates:
         return candidates
 
     try:
@@ -557,9 +565,34 @@ def atomic_write(path: Path, text: str) -> None:
     temp.replace(path)
 
 
-def write_discovery_log(path: Path, record: Mapping[str, Any]) -> None:
-    records = append_discovery_log(load_discovery_log(path), record)
-    atomic_write(path, dump_discovery_log(records))
+def write_apply_outputs(
+    config_path: Path,
+    original_text: str,
+    new_text: str,
+    log_path: Path,
+    record: Mapping[str, Any],
+) -> None:
+    """`--apply` 的两份写入：先算好日志，再写配置，日志失败就回滚配置。
+
+    日志写不进去时（目录不可写、被同名文件占位）不能只把配置落盘：那个新源没有
+    任何发现记录，重跑还会被当成“已知”跳过，日志永远补不上。Actions 那条路靠
+    步骤失败挡在前面，本地 `--apply` 没这层保护，所以这里自己回滚。
+    """
+    log_text = dump_discovery_log(append_discovery_log(load_discovery_log(log_path), record))
+    atomic_write(config_path, new_text)
+    try:
+        atomic_write(log_path, log_text)
+    except OSError as exc:
+        try:
+            atomic_write(config_path, original_text)
+        except OSError as rollback_exc:
+            raise DiscoveryError(
+                f"发现日志写入失败（{exc}），且回滚配置也失败（{rollback_exc}）："
+                f"{config_path} 已被改动，请手工恢复"
+            ) from exc
+        raise DiscoveryError(
+            f"发现日志写入失败（{exc}），已回滚 {config_path}，本轮不留无日志的新增源"
+        ) from exc
 
 
 # ============================================================
@@ -703,8 +736,7 @@ async def run_discovery(
         new_text = append_source_entries(context.config_text, entries)
         _verify_appended(new_text, entries)
         validate_candidate_config(context.config_path, new_text)
-        atomic_write(context.config_path, new_text)
-        write_discovery_log(LOG_PATH, record)
+        write_apply_outputs(context.config_path, context.config_text, new_text, LOG_PATH, record)
         written = True
         print(
             f"[discovery] 已写入 {len(entries)} 个新源到 {context.config_path}，"

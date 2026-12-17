@@ -18,6 +18,11 @@
 - 主机归一化统一到 `_url_repo()`（尾点、大小写），`cdn.jsdelivr.net./gh/owner/repo@…` 这种能过白名单的直链不再按 `gh/owner` 做信誉检查。
 - `discover-sources.yml` 在 rebase 之后、推送之前新增 `tools/check_active_sources.py` 复核活跃源数量未超过 120，超限则中止本轮（并发维护者的新增可能让结果越界）。
 - 新增 110 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
+- 追加新源时续行缩进只认映射键行：条目以 `- ignore_protocols:` 打头、嵌套列表缩进 4 空格时，新条目的 `name:` 不再被渲染成 4 空格（那样会让 YAML 非法，该配置永远加不进源）。
+- 历史黑名单对坏 YAML fail-closed：某个历史版本的 `config/sources.yaml` 解析不了时带 commit SHA 报错中止本轮，不再靠逐行兜底静默漏掉 `- https://…` 这类字符串条目。
+- 候选文件先过滤再占名额：路径带空格/百分号编码拼不出合法直链的文件、已配置的文件不再占用 `max_files_per_repo` 名额，也不会因为文件树非空就断掉 README 兜底。
+- `--apply` 写入顺序改为配置 + 日志同批提交：日志写不进去时回滚 `config/sources.yaml`，不在本地留下没有发现记录的新增源（重跑会把它当已知跳过，日志永远补不上）。
+- `tools/validate_config.py` 按归一化口径查重：`:443` 默认端口与主机大小写不再能把同一条 URL 换个写法绕过重复校验。
 
 ## 2026-11-04 Clash REALITY 开启 ML-KEM
 

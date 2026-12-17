@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
+from core.discovery import normalize_source_url
+
 SUPPORTED_KINDS = {"url", "dynamic", "list"}
 SUPPORTED_PROTOCOLS = {
     "vmess", "vless", "trojan", "ss", "ssr", "shadowsocks", "shadowsocksr",
@@ -28,6 +30,15 @@ def _load_yaml(path: Path) -> Any:
 
 def _add(errors: list[str], msg: str) -> None:
     errors.append(msg)
+
+
+def _url_identity(url: str) -> str:
+    """查重口径与发现侧一致：`:443` 等默认端口与主机大小写不构成另一个源。
+
+    两边各写一套归一化就会脱节：维护者把同一条直链换个写法加进来，`validate_config` 不报，
+    发现侧去重却是同一个 URL。
+    """
+    return normalize_source_url(url) or url
 
 
 def validate_sources(path: str) -> list[str]:
@@ -81,9 +92,10 @@ def validate_sources(path: str) -> list[str]:
             _add(errors, f"{label}.url 必须以 http:// 或 https:// 开头：{url}")
         if kind not in SUPPORTED_KINDS:
             _add(errors, f"{label}.kind 不支持：{kind}")
-        if url in seen_urls:
+        identity = _url_identity(url) if url else ""
+        if identity and identity in seen_urls:
             _add(errors, f"源 URL 重复：{url}")
-        seen_urls.add(url)
+        seen_urls.add(identity)
         if name:
             if name in seen_names:
                 _add(errors, f"源名称重复：{name}")
