@@ -171,6 +171,9 @@ def normalize_source_url(url: str) -> str:
 
     非法端口（如 `:bad`）在这里不能抛异常：调用方会先归一化再判白名单，
     一条带坏端口的 README 链接不应该让整轮发现中断。
+
+    IPv6 主机要保留方括号：`[2001:db8::1]:1234` 与 `[2001:db8::1:1234]` 是两个不同端点，
+    去括号后拼出的键会完全一样，把两条独立源误判成重复（validate_config 与发现侧都用这个键）。
     """
     raw = url.strip()
     if not raw:
@@ -183,11 +186,12 @@ def normalize_source_url(url: str) -> str:
     host = (parts.hostname or "").lower().rstrip(".")
     if not host:
         return raw
+    host_part = f"[{host}]" if ":" in host else host
     # https 的默认端口不参与去重：`:443` 与省略端口访问的是同一个端点
     if port is None or (parts.scheme.lower() == "https" and port == 443):
-        netloc = host
+        netloc = host_part
     else:
-        netloc = f"{host}:{port}"
+        netloc = f"{host_part}:{port}"
     query = f"?{parts.query}" if parts.query else ""
     return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
 
@@ -384,8 +388,10 @@ def assess_nodes(text: str, pool_fingerprints: set[str], policy: DiscoveryPolicy
         ssrf_blocked=ssrf_blocked,
         unique_nodes=tuple(unique),
     )
-    if len(nodes) < policy.min_parsed_nodes:
-        return f"too-few-nodes:{len(nodes)}<{policy.min_parsed_nodes}", assessment
+    # 「至少 15 个有效节点」按剔除私网/云元数据后的数量算：否则堆 5 个 127.0.0.1
+    # 就能把只有 10 个公网节点的订阅送过门槛，而同样这 10 个节点单独提交会被拒。
+    if len(usable) < policy.min_parsed_nodes:
+        return f"too-few-nodes:{len(usable)}<{policy.min_parsed_nodes}", assessment
     if len(unique) < policy.min_new_nodes:
         return f"too-few-net-new-nodes:{len(unique)}<{policy.min_new_nodes}", assessment
     return None, assessment
@@ -500,16 +506,16 @@ def _render_source_items(
 
 
 def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, int] | None:
-    """探测 `sources:` 块的条目缩进、续行缩进与插入行号。
+    """探测 `sources:` 块的条目缩进与插入行号（续行缩进固定为条目缩进 + 2）。
 
     注释与空行不参与 YAML 结构，既不打断块也不当插入点：新条目始终紧跟在最后一个
     条目的最后一行之后，块尾注释（多半属于下一个键）留在原位。
-    续行缩进只认映射键行：`- ignore_protocols:` 下面嵌套的 `    - ssr` 是列表项，
-    拿它的缩进渲染新条目的 `name:` 会得到非法 YAML。
+    续行缩进不根据既有行推断：块标量的内容行（`- url: >-` 下一行的 4 空格）与嵌套
+    列表项（`- ignore_protocols:` 下面的 `    - ssr`）都会把推断带偏，渲染出非法 YAML。
+    YAML 里 `- url:` 的兄弟键只能落在条目缩进 + 2 这一列，直接按它写就对了。
     块里还没有条目时返回 None，调用方据此按键缩进自己定。
     """
     item_indent: str | None = None
-    continuation_indent: str | None = None
     insert_at = key_index + 1
     for index in range(key_index + 1, len(lines)):
         stripped = lines[index].strip()
@@ -523,10 +529,6 @@ def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, i
             insert_at = index + 1
             continue
         if len(indent) > len(item_indent) and indent.startswith(item_indent):
-            if continuation_indent is None and not stripped.startswith("-"):
-                # 只认映射键行（`url:` / `name:` / `ignore_protocols:`）的缩进；
-                # `- ignore_protocols:` 下面的嵌套列表项更深一层，不能当续行缩进
-                continuation_indent = indent
             insert_at = index + 1
         elif indent == item_indent and stripped.startswith("-"):
             insert_at = index + 1
@@ -534,7 +536,7 @@ def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, i
             break
     if item_indent is None:
         return None
-    return item_indent, continuation_indent or f"{item_indent}  ", insert_at
+    return item_indent, f"{item_indent}  ", insert_at
 
 
 def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]) -> str:
@@ -814,8 +816,8 @@ class GitHubClient:
         页数由 `limit` 推导：多拉一条才能确认“历史是不是真结束了”，所以
         `ceil((limit + 1) / per_page)` 页就是上限，不再有额外的固定页数封顶——
         否则 `--history-commits` 调大到 1000 以上也拉不到东西，而报错却让用户继续调大。
-        只有确认读到最后一页才算完整；limit 非法或页数用尽时一律标 truncated，
-        调用方据此放弃本轮，避免用不完整的黑名单。
+        只有确认读到最后一页才算完整。空数组才是“历史结束”；非数组响应与缺 `sha` 的
+        条目都记进 ``self.errors`` 并标 truncated，调用方据此中止本轮，不用部分历史入库。
         """
         if limit <= 0:
             return CommitHistory(shas=[], truncated=True)
@@ -825,11 +827,19 @@ class GitHubClient:
         for page in range(1, max_pages + 1):
             params = urlencode({"path": path, "per_page": per_page, "page": page})
             payload = self._get_json(f"/repos/{full_name}/commits?{params}")
-            if not isinstance(payload, list) or not payload:
+            if payload is None:
+                # 非 200 或坏 JSON，`_get_json` 已经记过错误：不把失败当成“没更多了”
+                return CommitHistory(shas=shas[:limit], truncated=True)
+            if not isinstance(payload, list):
+                self.errors.append(f"bad-commits-page:{page}")
+                return CommitHistory(shas=shas[:limit], truncated=True)
+            if not payload:
                 return CommitHistory(shas=shas[:limit], truncated=False)
             for item in payload:
-                if isinstance(item, dict) and isinstance(item.get("sha"), str):
-                    shas.append(item["sha"])
+                if not isinstance(item, dict) or not isinstance(item.get("sha"), str) or not item["sha"]:
+                    self.errors.append(f"bad-commit-item:{page}")
+                    return CommitHistory(shas=shas[:limit], truncated=True)
+                shas.append(item["sha"])
             if len(shas) > limit:
                 # 末页不足一页也要先看累计数：多出来的那一条就说明历史已经超过上限
                 return CommitHistory(shas=shas[:limit], truncated=True)

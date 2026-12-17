@@ -254,7 +254,7 @@ python tools/suggest_source_cleanup.py --output-dir output --sources config/sour
 - **链接白名单**：只收 `raw.githubusercontent.com`、`gist.githubusercontent.com`、`cdn.jsdelivr.net` 的 https 直链，拒绝带账号密码的链接、纯 IP、短链、百分号编码路径和跨目录路径，并复用 `core/fetcher.py` 的 SSRF 与逐跳重定向校验。
 - **去重**：跳过 `config/sources.yaml` 里已有的 URL，以及历史上被移除或停用过的 URL（从 `config/sources.yaml` 的提交历史重建，不依赖本地浅克隆）。历史超过回溯上限（默认 300 条提交）、读取失败或某个历史版本解析不了时本轮直接放弃，不用不完整的黑名单入库。查重按归一化口径（主机大小写、`:443` 这类默认端口不构成另一个源），与发现侧一致。
 - **验真**：至少解析出 15 个有效节点。池外新节点里，最多挑 40 个先解析确认是公网地址（域名同时把 server 钉到该 IP，避免 DNS 重绑定；TLS 的 `server_name` 与 WS 的 Host 不变），能确认的不足 10 个就不放行；再从这些已确认的节点里抽最多 12 个用 sing-box 真测，至少 3 个通过且通过率不低于 10%。
-- **落库**：单次最多 3 个源，活跃源（`enabled != false`）封顶 120 个。新增条目带 `discovered: YYYY-MM-DD`，同时写 `output/source_discovery_log.json`（保留最近 30 次），写盘前必须通过 `tools/validate_config.py`。
+- **落库**：单次最多 3 个源，活跃源（`enabled != false`）封顶 120 个。新增条目带 `discovered: YYYY-MM-DD`，同时写 `output/source_discovery_log.json`（保留最近 30 次），写盘前必须通过 `tools/validate_config.py`。日志里的活跃源计数是**发现时的快照**：rebase 合入上游并发新增后，实际推送的活跃源可能比它多（推送前另有一道 120 上限检查）。
 
 本地只评估不写盘（默认 dry run，在仓库根运行，池子默认读 `output/all.urls`）：
 
@@ -269,7 +269,7 @@ python tools/discover_new_sources.py --singbox ./sing-box
 两类记录别混：
 
 - `output/source_discovery_log.json`：长期日志，只在**有新源入库**时追加一条，跟配置一起提交。
-- `output/source_discovery_report.json`：单次运行的完整报告（含每个候选的拒绝原因），每次运行都会生成，dry run 也有；已被 `.gitignore` 排除，只在 Actions 运行的 artifact `source-discovery-report` 里查看。某一周零新增时，去那里看这一轮为什么没放进任何源。
+- `output/source_discovery_report.json`：单次运行的完整报告（含每个候选的拒绝原因），每次运行都会生成，dry run 也有；本轮中止（历史读不全、没有池子快照等）时会写 `{"status": "error", "error": …}` 的失败报告。已被 `.gitignore` 排除，只在 Actions 运行的 artifact `source-discovery-report` 里查看。某一周零新增时，去那里看这一轮为什么没放进任何源。
 
 ---
 

@@ -374,15 +374,16 @@ class NodeGateTests(unittest.TestCase):
         self.assertEqual(assessment.parsed, 0)
 
     def test_private_ip_nodes_are_not_counted_as_new(self):
-        # 10 个私网/云元数据地址节点 + 5 个公网节点：净新增只能算 5
+        # 10 个私网/云元数据地址节点 + 15 个公网节点（5 个已在池子里）：净新增只能算池外那 5 个
         private = "\n".join(
             f"vless://00000000-0000-0000-0000-{index:012d}@10.0.0.{index + 1}:443?encryption=none&security=tls#p{index}"
             for index in range(10)
         )
         metadata = "vless://00000000-0000-0000-0000-000000009999@169.254.169.254:80?encryption=none#meta"
-        text = private + "\n" + metadata + "\n" + _node_text(5, offset=700)
-        reason, assessment = assess_nodes(text, set(), POLICY)
-        self.assertEqual(assessment.parsed, 16)
+        text = private + "\n" + metadata + "\n" + _node_text(15, offset=700)
+        pool = {node.fingerprint() for node in parse_content(_node_text(10, offset=700))}
+        reason, assessment = assess_nodes(text, pool, POLICY)
+        self.assertEqual(assessment.parsed, 26)
         self.assertEqual(assessment.ssrf_blocked, 11)
         self.assertEqual(assessment.new_nodes, 5)
         self.assertEqual(reason, "too-few-net-new-nodes:5<10")
@@ -648,10 +649,12 @@ class GitHubClientTests(unittest.TestCase):
         self.assertTrue(history.truncated)
 
     def test_list_file_commits_stops_on_error(self):
+        # 请求失败不是“历史读完了”：标 truncated 并记错误，调用方据此中止本轮。
         client = GitHubClient(transport=lambda url: (500, b""))
         history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=5)
         self.assertEqual(history.shas, [])
-        self.assertFalse(history.truncated)
+        self.assertTrue(history.truncated)
+        self.assertTrue(client.errors)
 
     def test_file_text_decodes_base64(self):
         payload = _base64_file("sources: []\n")

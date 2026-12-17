@@ -88,6 +88,10 @@ POOL_CHUNK_CHARS = 1_000_000
 # 单个候选最多解析验证多少个池外节点：够 10 个就行，不必为几千个节点逐个等 DNS
 VERIFY_TIMEOUT = 2.0
 
+# README 兜底时最多看多少个白名单直链：已配置与信誉不达标的链接不占候选名额，
+# 但扫描本身要有上限，否则一个堆满链接的 README 能换来无上限的 get_repo 请求
+README_LINK_SCAN_LIMIT = 10
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -209,6 +213,12 @@ def prepare_context(
         raise DiscoveryError("--history-commits 必须为正数，否则历史黑名单不完整")
     errors_before = len(client.errors)
     history = client.list_file_commits(repo, repo_config_path, history_commits)
+    if len(client.errors) > errors_before:
+        # 分页结构坏了或请求失败：拿到的只是部分历史，不能当“历史读完了”
+        raise DiscoveryError(
+            f"历史提交列表读取失败（{client.errors[errors_before]}），本轮不入库；"
+            "请等下次定时运行重试"
+        )
     if history.truncated:
         raise DiscoveryError(
             f"{repo_config_path} 的提交历史超过 {history_commits} 条没读完，"
@@ -332,7 +342,10 @@ def _repo_candidates(
         return candidates
     if not readme:
         return candidates
-    for url in extract_whitelisted_urls(readme, policy.max_files_per_repo):
+    for url in extract_whitelisted_urls(readme, README_LINK_SCAN_LIMIT):
+        if len(candidates) >= policy.max_files_per_repo:
+            break
+        stats["readme-links-scanned"] += 1
         key = normalize_source_url(url)
         if key in seen:
             stats["known-url"] += 1
@@ -349,7 +362,8 @@ def _repo_candidates(
         if target is None:
             stats["readme-repo-unknown"] += 1
             continue
-        # README 里的链接可能指向别家仓库，那边也得过同一套信誉门槛
+        # README 里的链接可能指向别家仓库，那边也得过同一套信誉门槛；
+        # 已配置与信誉不达标的链接都不占名额，后面的合格链接照旧会被检查
         reason = repo_rejection_reason(target, now, policy)
         if reason:
             stats[f"readme-{reason.split(':')[0]}"] += 1
@@ -572,13 +586,22 @@ def write_apply_outputs(
     log_path: Path,
     record: Mapping[str, Any],
 ) -> None:
-    """`--apply` 的两份写入：先算好日志，再写配置，日志失败就回滚配置。
+    """`--apply` 的两份写入：先对一遍盘上配置，再写配置，日志失败就回滚配置。
 
     日志写不进去时（目录不可写、被同名文件占位）不能只把配置落盘：那个新源没有
     任何发现记录，重跑还会被当成“已知”跳过，日志永远补不上。Actions 那条路靠
     步骤失败挡在前面，本地 `--apply` 没这层保护，所以这里自己回滚。
+    写入前重读一次配置：本轮评估期间人工改过的（停用、删除、手加源）不能被旧文本覆盖。
     """
     log_text = dump_discovery_log(append_discovery_log(load_discovery_log(log_path), record))
+    try:
+        current_text = config_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise DiscoveryError(f"写入前无法重读 {config_path}：{exc}") from exc
+    if current_text != original_text:
+        raise DiscoveryError(
+            f"{config_path} 在本轮评估期间被改动（可能有人手改了配置），本次不写入；请重跑 --apply"
+        )
     atomic_write(config_path, new_text)
     try:
         atomic_write(log_path, log_text)
@@ -614,7 +637,9 @@ def build_log_record(
         "generated_at": datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
         "dry_run": dry_run,
         "active_sources_before": context.active_sources,
+        # 发现时快照：rebase 合入上游并发新增后，实际推送的活跃源可能比这个数多
         "active_sources_after": context.active_sources + (0 if dry_run else len(accepted)),
+        "active_sources_counts_are_snapshot": True,
         "current_sources": len(context.current_urls),
         "disabled_sources": len(context.disabled_urls),
         "historical_removed_urls": len(context.historical_removed),
@@ -783,6 +808,19 @@ def make_node_tester(sb_path: str, concurrency: int, min_latency_ms: float, test
     return _test
 
 
+def write_failure_report(exc: DiscoveryError) -> None:
+    """中止时写本次运行的失败报告。报告写不进去不影响退出码，只提醒一声。"""
+    payload = {
+        "status": "error",
+        "error": str(exc),
+        "generated_at": datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    try:
+        atomic_write(REPORT_PATH, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    except OSError as write_exc:
+        print(f"[discovery] 失败报告写入失败：{write_exc}", file=sys.stderr)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="每周自动发现新订阅源")
     parser.add_argument("--apply", action="store_true", help="真正写入 sources.yaml 与发现日志；默认 dry run")
@@ -823,6 +861,9 @@ def main() -> int:
         report = asyncio.run(run_discovery(args, deps))
     except DiscoveryError as exc:
         print(f"::error::{exc}", file=sys.stderr)
+        # 中止也要留一份当次报告：README 承诺单次报告每次运行都有（dry run 也有），
+        # 否则 artifact 里第一次失败什么都看不到，只能去翻旧日志
+        write_failure_report(exc)
         return 1
     # 报告固定写到 output/ 下（已在 .gitignore 里排除），交给 Actions artifact 展示
     atomic_write(REPORT_PATH, json.dumps(report, ensure_ascii=False, indent=2) + "\n")

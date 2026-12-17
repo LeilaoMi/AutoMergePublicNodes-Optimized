@@ -312,8 +312,12 @@ class I3ActiveSourceLimitCheckTests(unittest.TestCase):
         self.assertIn("check_active_sources", rebase_branch)
         self.assertIn("validate_config", rebase_branch)
         self.assertLess(rebase_branch.index("validate_config"), rebase_branch.index("check_active_sources"))
-        # 超限必须中止本轮推送，而不是继续 push
-        self.assertIn("exit 1", rebase_branch)
+        # 超限必须中止本轮推送，而不是继续 push；断言只认 check_active_sources 那个分支，
+        # 否则前面 validate_config 分支的 exit 1 也能让断言通过
+        check_start = rebase_branch.index("if ! check_active_sources")
+        check_block = rebase_branch[check_start:]
+        check_block = check_block[: check_block.index("fi")]
+        self.assertIn("exit 1", check_block)
 
 
 class A2StrictFileTextTests(unittest.TestCase):
