@@ -147,7 +147,7 @@ function fmtBytes(n) {
 let allSources = [];
 
 function classifySource(s) {
-  if (s.ok) return "ok";
+  if (s.ok && (s.nodes || 0) > 0) return "ok";
   if (s.consecutive_dead >= 3) return "dead";
   return "dying";
 }

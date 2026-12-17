@@ -1,0 +1,381 @@
+"""全仓收底审计 F-01~F-09 + F-12 回归测试。
+
+覆盖：
+- F-01 cn-block 复测节点并入 results 与评分后按 top_n 截断，extra 统计实际写入数
+- F-02 来源连续死亡次数跨轮继承，清理建议取 stats/audit 最大值
+- F-03 tag 去重与保留名（direct/proxy/🚀 Proxy/地区组）冲突，真实客户端校验
+- F-04 tcp_check_batch 返回已验证 IP，SingBoxTester 构建配置前 pin IP 并保留 SNI/Host
+- F-05/F-12 all.* 国旗前缀与 lat==0 前缀
+- F-07 geo_flag_map 域名解析上限
+- F-08 ignore_protocols/blocked.ports 为 null 时的边界
+- F-09 fetch_all 总超时为未完成源补失败记录
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.fetcher import Source, fetch_all, load_sources
+from core.filtering import filter_rule_reasons
+from core.generator import _prepare_nodes, write_outputs
+from core.parser import Node, parse_content
+from core.stats import build_source_scores
+from core.tester import TestResult
+
+ROOT = Path(__file__).resolve().parents[1]
+UUID = "11111111-1111-1111-1111-111111111111"
+
+
+def _find_client_bin(env_name: str, name: str) -> str | None:
+    explicit = os.environ.get(env_name)
+    candidates = [explicit] if explicit else []
+    candidates += [str(ROOT / name), str(ROOT / f"bin/{name}"), shutil.which(name)]
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return str(candidate)
+    return None
+
+
+def _args(output_dir: str, **overrides):
+    defaults = {
+        "sources": "config/sources.yaml",
+        "output_dir": output_dir,
+        "repo": "o/r",
+        "branch": "main",
+        "fetch_concurrency": 1,
+        "fetch_timeout": 1,
+        "fetch_overall_timeout": 2,
+        "quality_filter": False,
+        "max_per_server": 0,
+        "tcp_check": False,
+        "tcp_concurrency": 1,
+        "tcp_timeout": 0.1,
+        "test_limit": 0,
+        "real_test": True,
+        "top_n": 10,
+        "global_output": True,
+        "min_retain_ratio": 0,
+        "all_output_mode": "light",
+        "lightweight_probe": False,
+        "readme_path": "",
+        "singbox": __file__,
+        "test_concurrency": 1,
+        "startup_wait": 0,
+        "test_timeout": 0.1,
+        "min_latency": 0,
+        "china_check": False,
+        "china_check_max": 10,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def _fetch_result(source, nodes, success=True):
+    return SimpleNamespace(source=source, success=success, nodes=nodes)
+
+
+class F01CnBlockMergeTests(unittest.TestCase):
+    def _run_scenario(self, *, top_n: int, retry_latency: float):
+        import main as m
+
+        source = Source(url="https://example.com/sub.txt", name="mock-source")
+        overseas = [Node("vless", f"overseas-{i}", f"8.8.4.{i}", 443, {"uuid": f"{UUID}-{i}"}) for i in range(1, 5)]
+        retry_node = Node("vless", "retry-node", "8.8.4.9", 443, {"uuid": f"{UUID}-9"})
+        fetch_result = _fetch_result(source, [*overseas, retry_node])
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [fetch_result]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        class FakeTester:
+            def __init__(self, *args, skip_target_kinds=None, **kwargs):
+                self.skip = set(skip_target_kinds or [])
+
+            async def test_all(self, nodes):
+                out = []
+                for n in nodes:
+                    if "cn-block" in self.skip:
+                        if n.tag == "retry-node":
+                            out.append(TestResult(node=n, success=True, latency_ms=retry_latency,
+                                                  jitter_ms=0, speed_kbps=300.0))
+                        else:
+                            out.append(TestResult(node=n, success=False, error="cn-block:status=403"))
+                    elif n.tag == "retry-node":
+                        out.append(TestResult(node=n, success=False, error="cn-block:status=403"))
+                    else:
+                        out.append(TestResult(node=n, success=True, latency_ms=300, jitter_ms=0,
+                                              speed_kbps=500.0))
+                return out
+
+        with tempfile.TemporaryDirectory() as d:
+            args = _args(d, top_n=top_n, global_output=True)
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map), \
+                 patch("core.tester.SingBoxTester", FakeTester):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+            global_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
+            verified_urls = (Path(d) / "verified.urls").read_text(encoding="utf-8")
+        return stats, global_urls, verified_urls
+
+    def test_retry_success_enters_scored_ranking_and_results(self):
+        stats, global_urls, verified_urls = self._run_scenario(top_n=3, retry_latency=35)
+        lines = [line for line in global_urls.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 3)
+        self.assertIn("retry-node", global_urls)
+        self.assertNotIn("retry-node", verified_urls)
+        self.assertEqual(stats["nodes_global_output"], 3)
+        self.assertEqual(stats["nodes_global_extra_from_cn_block"], 1)
+        self.assertEqual(stats["top_scores"][0]["tag"], "retry-node")
+        self.assertEqual(stats["source_pass_rate"]["mock-source"], {"pass": 5, "fail": 0})
+        self.assertEqual(stats["protocol_pass_rate"]["vless"], {"pass": 5, "fail": 0})
+
+    def test_retry_success_outside_top_n_is_not_counted_as_written(self):
+        stats, global_urls, _ = self._run_scenario(top_n=1, retry_latency=900)
+        lines = [line for line in global_urls.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn("retry-node", global_urls)
+        self.assertEqual(stats["nodes_global_output"], 1)
+        self.assertEqual(stats["nodes_global_extra_from_cn_block"], 0)
+
+
+class F02ConsecutiveDeadTests(unittest.TestCase):
+    def test_load_source_dead_counts_reads_previous_stats(self):
+        from core.stats import load_source_dead_counts
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "source_scores": {"a": {"consecutive_dead": 3}, "b": {"score": 0.5}},
+            }), encoding="utf-8")
+            self.assertEqual(load_source_dead_counts(d), {"a": 3, "b": 0})
+
+    def test_failed_source_dead_count_increments_across_runs(self):
+        import main as m
+
+        source = Source(url="https://dead.example/sub", name="dead-source")
+        failing = _fetch_result(source, [], success=False)
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [failing]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        with tempfile.TemporaryDirectory() as d:
+            args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map):
+                asyncio.run(m.run(args))
+                first = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+                asyncio.run(m.run(args))
+                second = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        self.assertEqual(first["source_scores"]["dead-source"]["consecutive_dead"], 1)
+        self.assertEqual(second["source_scores"]["dead-source"]["consecutive_dead"], 2)
+        self.assertEqual(second["source_scores"]["dead-source"]["recommendation"], "disable-candidate")
+
+    def test_dead_count_two_reaches_disable_candidate(self):
+        scores = build_source_scores({"dead": 0}, {}, {"dead": 2})
+        self.assertEqual(scores["dead"]["recommendation"], "disable-candidate")
+
+
+class F03UniqueTagTests(unittest.TestCase):
+    def test_prepare_nodes_disambiguates_suffix_collisions_and_reserved_names(self):
+        names = ["A", "A", "A#1", "direct", "proxy", "♻️ Auto", "🚀 Proxy", "🇭🇰 香港", "其他"]
+        nodes = [Node("vless", name, f"1.1.1.{i + 1}", 443, {"uuid": f"{UUID}-{i}"}) for i, name in enumerate(names)]
+        prepared = _prepare_nodes(nodes)
+        tags = [n.tag for n in prepared]
+        self.assertEqual(len(tags), len(set(tags)))
+        reserved = {"direct", "proxy", "♻️ Auto", "🚀 Proxy", "🇭🇰 香港", "其他"}
+        self.assertFalse(set(tags) & reserved)
+
+    def test_generated_outputs_with_colliding_names_pass_real_clients(self):
+        sb = _find_client_bin("SINGBOX_BIN", "sing-box")
+        mh = _find_client_bin("MIHOMO_BIN", "mihomo")
+        if not sb or not mh:
+            self.skipTest("sing-box/mihomo binary not found")
+        names = ["A", "A", "A#1", "direct", "🚀 Proxy", "🇭🇰 香港", "🇭🇰 香港-2"]
+        nodes = [Node("vless", name, f"93.184.216.{i + 1}", 443, {"uuid": f"{UUID}-{i}"}) for i, name in enumerate(names)]
+        with tempfile.TemporaryDirectory() as d:
+            write_outputs(nodes, d, prefix="t", repo_path="o/r")
+            proc = subprocess.run([sb, "check", "-c", str(Path(d) / "t.json")],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            home = Path(d) / "mihomo-home"
+            home.mkdir()
+            proc2 = subprocess.run([mh, "-t", "-f", str(Path(d) / "t.yaml"), "-d", str(home)],
+                                   capture_output=True, text=True)
+            self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
+
+
+class F04PinVerifiedIpTests(unittest.TestCase):
+    def test_tcp_check_batch_returns_verified_ip(self):
+        import main as m
+
+        class FakeWriter:
+            def close(self):
+                pass
+
+            async def wait_closed(self):
+                pass
+
+        async def fake_resolve_safe(server, port, timeout):
+            return "ok", ["93.184.216.34"]
+
+        async def fake_open_connection(host, port):
+            return object(), FakeWriter()
+
+        node = Node("vless", "domain-node", "rebind.example", 443, {"uuid": UUID})
+        errors: dict[str, int] = {}
+        with patch("main._resolve_safe_ips", fake_resolve_safe), \
+             patch("asyncio.open_connection", fake_open_connection):
+            results = asyncio.run(m.tcp_check_batch([node], concurrency=1, timeout=1, error_counts=errors))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0][0].tag, "domain-node")
+        self.assertEqual(results[0][2], "93.184.216.34")
+
+    def test_tester_pins_verified_ip_and_keeps_sni_and_host(self):
+        from core.tester import SingBoxTester, pin_node_to
+
+        url = (
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443"
+            "?encryption=none&security=tls&sni=cert.example&type=ws&path=%2Fws#ws-node"
+        )
+        node = parse_content(url)[0]
+        pinned = pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.server, "93.184.216.34")
+        self.assertEqual(pinned.raw["tls"]["server_name"], "cert.example")
+        self.assertEqual(pinned.raw["transport"]["headers"]["Host"], "node.example:443")
+        self.assertEqual(node.server, "node.example")
+
+        captured = []
+
+        def fake_build_config(candidate, port):
+            captured.append(candidate)
+            return None
+
+        tester = SingBoxTester(sb_path=__file__, verified_ips={node.fingerprint(): "93.184.216.34"})
+        with patch("core.tester.build_singbox_config", fake_build_config):
+            asyncio.run(tester.test_one(node))
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].server, "93.184.216.34")
+        self.assertEqual(captured[0].raw["tls"]["server_name"], "cert.example")
+
+
+class F05F12FlagPrefixTests(unittest.TestCase):
+    def test_build_output_nodes_keeps_flag_prefix_when_latency_zero(self):
+        import main as m
+
+        node = Node("vless", "plain-name", "8.8.8.8", 443, {"uuid": UUID})
+        out = m.build_output_nodes([(node, 0.0, 0.0)], {"8.8.8.8": "🇺🇸"}, 10)
+        self.assertEqual(out[0].tag, "🇺🇸 plain-name")
+        out2 = m.build_output_nodes([(node, 120.0, 0.0)], {"8.8.8.8": "🇺🇸"}, 10)
+        self.assertEqual(out2[0].tag, "🇺🇸 [120.0ms] plain-name")
+
+    def test_apply_flag_prefixes_adds_missing_flags_only(self):
+        import main as m
+
+        nodes = [
+            Node("vless", "plain", "8.8.8.8", 443, {"uuid": "1"}),
+            Node("vless", "🇯🇵 already", "8.8.8.9", 443, {"uuid": "2"}),
+            Node("vless", "unknown", "8.8.8.10", 443, {"uuid": "3"}),
+        ]
+        out = m.apply_flag_prefixes(nodes, {"8.8.8.8": "🇺🇸", "8.8.8.9": "🇺🇸"})
+        self.assertEqual([n.tag for n in out], ["🇺🇸 plain", "🇯🇵 already", "unknown"])
+
+    def test_all_output_carries_flag_prefix_from_geo_map(self):
+        import main as m
+
+        source = Source(url="https://example.com/sub.txt", name="mock-source")
+        node = Node("vless", "plain-name", "8.8.8.8", 443, {"uuid": UUID})
+        fetch_result = _fetch_result(source, [node])
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [fetch_result]
+
+        async def fake_geo_flag_map(nodes):
+            return {"8.8.8.8": "🇺🇸"}
+
+        with tempfile.TemporaryDirectory() as d:
+            args = _args(d, real_test=False, global_output=False, all_output_mode="full")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map):
+                asyncio.run(m.run(args))
+            urls = (Path(d) / "all.urls").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(urls), 1)
+        self.assertEqual(parse_content(urls[0])[0].tag, "🇺🇸 plain-name")
+
+
+class F07GeoResolveLimitTests(unittest.TestCase):
+    def test_geo_flag_map_respects_max_domain_resolves(self):
+        from core.geo import geo_flag_map
+
+        nodes = [Node("vless", f"n{i}", f"d{i}.example", 443, {"uuid": UUID}) for i in range(300)]
+        calls: list[str] = []
+
+        async def fake_resolve(server, timeout=1.0):
+            calls.append(server)
+            return ""
+
+        with tempfile.TemporaryDirectory() as d, patch("core.geo._resolve_server", fake_resolve):
+            asyncio.run(geo_flag_map(
+                nodes, max_queries=1000, max_domain_resolves=50,
+                cache_path=str(Path(d) / "geo_cache.json"),
+            ))
+        self.assertEqual(len(calls), 50)
+
+
+class F08NullConfigBoundaryTests(unittest.TestCase):
+    def test_load_sources_treats_null_ignore_protocols_as_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "sources.yaml"
+            path.write_text(
+                "sources:\n- url: https://example.com/sub\n  name: null-proto\n  ignore_protocols:\n",
+                encoding="utf-8",
+            )
+            sources = load_sources(str(path))
+        self.assertEqual(sources[0].ignore_protocols, set())
+
+    def test_filter_rule_reasons_treats_null_blocked_ports_as_empty(self):
+        rules = {"enabled": True, "mode": "block", "blocked": {"ports": None}}
+        node = Node("vless", "t", "1.1.1.1", 443, {"uuid": UUID})
+        self.assertEqual(filter_rule_reasons(node, rules), [])
+
+
+class F09FetchAllTimeoutTests(unittest.TestCase):
+    def test_fetch_all_returns_timeout_failure_record_for_unfinished_sources(self):
+        async def fake_fetch_source(session, src, timeout):
+            if src.name == "slow":
+                await asyncio.sleep(2)
+            return SimpleNamespace(source=src, success=True, nodes=[], error="")
+
+        sources = [
+            Source(url="https://fast.example", name="fast"),
+            Source(url="https://slow.example", name="slow"),
+        ]
+        with patch("core.fetcher.fetch_source", fake_fetch_source):
+            results = asyncio.run(fetch_all(sources, concurrency=2, timeout=1, overall_timeout=1))
+        by_name = {r.source.name: r for r in results}
+        self.assertEqual(set(by_name), {"fast", "slow"})
+        self.assertTrue(by_name["fast"].success)
+        self.assertFalse(by_name["slow"].success)
+        self.assertEqual(by_name["slow"].error, "overall-timeout")
+
+
+if __name__ == "__main__":
+    unittest.main()

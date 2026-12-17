@@ -33,12 +33,13 @@ from core.parser import Node
 from core.readme_updater import update_readme_stats
 from core.report import write_health_report
 from core.sampling import protocol_priority, sample_for_real_test_weighted
-from core.scoring import ScoreInput, calculate_score, calculate_score_breakdown, load_scoring_config
+from core.scoring import ScoreInput, ScoringConfig, calculate_score, calculate_score_breakdown, load_scoring_config
 from core.stats import (
     build_source_scores,
     get_stable_nodes,
     load_historical_pass_rates,
     load_node_stability,
+    load_source_dead_counts,
     update_node_stability,
     update_trend_history,
 )
@@ -57,17 +58,34 @@ def dedupe(nodes: list[Node]) -> list[Node]:
 
 
 
+def _starts_with_flag(tag: str) -> bool:
+    return len(tag) >= 2 and all(0x1F1E6 <= ord(ch) <= 0x1F1FF for ch in tag[:2])
+
+
 def build_output_nodes(valid: list[tuple], flag_map: dict[str, str], top_n: int) -> list[Node]:
     output_nodes: list[Node] = []
-    for i, (n, lat, jit) in enumerate(valid[:top_n], 1):  # noqa: B007
+    for n, lat, jit in valid[:top_n]:
         flag = flag_for_server(n.server, flag_map)
         prefix = f"{flag} " if flag else ""
-        new_tag = n.tag
         if lat > 0:
             jitter_str = f" +/-{jit:.0f}ms" if jit > 0 else ""
             new_tag = f"{prefix}[{lat:>5.1f}ms{jitter_str}] {n.tag}"
+        else:
+            new_tag = f"{prefix}{n.tag}"
         output_nodes.append(replace(n, tag=new_tag))
     return output_nodes
+
+
+def apply_flag_prefixes(nodes: list[Node], flag_map: dict[str, str]) -> list[Node]:
+    """给全量池节点名补国旗前缀（已有国旗的保持原名），供前端按地区筛选。"""
+    out: list[Node] = []
+    for n in nodes:
+        flag = flag_for_server(n.server, flag_map)
+        if flag and not _starts_with_flag(n.tag):
+            out.append(replace(n, tag=f"{flag} {n.tag}"))
+        else:
+            out.append(n)
+    return out
 
 
 
@@ -156,8 +174,8 @@ async def tcp_check_batch(
     concurrency: int = 200,
     timeout: float = 3.0,
     error_counts: dict[str, int] | None = None,
-) -> list[tuple[Node, float]]:
-    """快速 TCP 预筛选：返回 [(node, tcp_latency_ms)]，按延迟升序。
+) -> list[tuple[Node, float, str]]:
+    """快速 TCP 预筛选：返回 [(node, tcp_latency_ms, verified_ip)]，按延迟升序。
 
     可选 error_counts 用于记录失败异常类型，便于 stats/health report 定位网络问题。
     """
@@ -165,7 +183,7 @@ async def tcp_check_batch(
     for n in nodes:
         queue.put_nowait(n)
 
-    ok: list[tuple[Node, float]] = []
+    ok: list[tuple[Node, float, str]] = []
     errors = error_counts if error_counts is not None else {}
 
     async def _worker():
@@ -192,7 +210,7 @@ async def tcp_check_batch(
                         fut = asyncio.open_connection(ip, n.server_port)
                         _, writer = await asyncio.wait_for(fut, timeout=timeout)
                         lat_ms = (time.perf_counter() - t0) * 1000
-                        ok.append((n, lat_ms))
+                        ok.append((n, lat_ms, ip))
                         last_exc = None
                         break
                     except Exception as exc:
@@ -219,6 +237,50 @@ async def tcp_check_batch(
     return ok
 
 
+def score_test_results(
+    results: list,
+    *,
+    node_source_map: dict[str, str],
+    tcp_latency: dict[str, float],
+    protocol_rates: dict[str, float],
+    source_rates: dict[str, float],
+    scoring_config: ScoringConfig,
+    stability_data: dict[str, dict[str, object]],
+    stable_fingerprints: set[str],
+) -> list[tuple]:
+    """给真测通过的结果打分并按 (分数降序, 延迟升序) 排序。"""
+    scored: list[tuple] = []
+    for r in results:
+        if not r.success:
+            continue
+        fp = r.node.fingerprint()
+        src_name = node_source_map.get(fp, "unknown")
+        score_input = ScoreInput(
+            latency_ms=r.latency_ms,
+            jitter_ms=r.jitter_ms,
+            tcp_latency_ms=tcp_latency.get(fp, 0),
+            protocol=r.node.type,
+            source=src_name,
+            protocol_rates=protocol_rates,
+            source_rates=source_rates,
+            speed_kbps=getattr(r, "speed_kbps", 0),
+            fingerprint_resistance=getattr(r, "fingerprint_resistance_score", 0.0),
+        )
+        score = calculate_score(score_input, scoring_config)
+        breakdown = calculate_score_breakdown(score_input, scoring_config)
+        # Stability bonus: 连续多轮通过的节点更值得信赖, 给予评分加成
+        stability_bonus = 0.0
+        if fp in stable_fingerprints:
+            # 连续通过 2 轮 +2, 3 轮 +3, 上限 +5 (满分 100 内)
+            raw_count = stability_data.get(fp, {}).get("consecutive_pass", 0) if stability_data else 0
+            stability_count = int(raw_count) if isinstance(raw_count, (int, float, str)) else 0
+            stability_bonus = min(5.0, float(stability_count))
+            score = round(score + stability_bonus, 2)
+        scored.append((r.node, r.latency_ms, r.jitter_ms, score, src_name, breakdown, r, stability_bonus))
+    scored.sort(key=lambda x: (-x[3], x[1]))
+    return scored
+
+
 async def run(args):
     t0 = time.time()
     stage_durations: dict[str, float] = {}
@@ -233,6 +295,7 @@ async def run(args):
     scoring_rules_path = getattr(args, "scoring_rules", "config/scoring.yaml")
     scoring_config = load_scoring_config(scoring_rules_path)
     protocol_rates, source_rates = load_historical_pass_rates(args.output_dir)
+    previous_source_dead = load_source_dead_counts(args.output_dir)
     if len(enabled_sources) != len(sources):
         print(f"[1/6] 加载 {len(sources)} 个订阅源（启用 {len(enabled_sources)} 个）")
     else:
@@ -266,7 +329,7 @@ async def run(args):
         src_name = r.source.name or r.source.url[:80]
         source_nodes[src_name] = source_nodes.get(src_name, 0) + len(r.nodes)
         if not r.success or len(r.nodes) == 0:
-            source_dead_counts[src_name] = 1
+            source_dead_counts[src_name] = previous_source_dead.get(src_name, 0) + 1
         for n in r.nodes:
             all_nodes.append(n)
             proto_count[n.type] = proto_count.get(n.type, 0) + 1
@@ -311,6 +374,7 @@ async def run(args):
 
     # 4) TCP 预筛选
     tcp_errors: dict[str, int] = {}
+    verified_ips: dict[str, str] = {}
     if args.tcp_check:
         print(f"[4/6] TCP 预筛选（并发 {args.tcp_concurrency}, 超时 {args.tcp_timeout}s）...")
         tcp_results = await tcp_check_batch(nodes, args.tcp_concurrency, args.tcp_timeout, tcp_errors)
@@ -322,8 +386,9 @@ async def run(args):
         if tcp_errors:
             _tcp_top = sorted(tcp_errors.items(), key=lambda x: -x[1])[:5]
             print(f"      TCP 失败 Top: {', '.join(f'{k}={v}' for k, v in _tcp_top)}")
-        nodes = [n for n, _ in tcp_results]
-        tcp_latency = {n.fingerprint(): lat for n, lat in tcp_results}
+        nodes = [n for n, _, _ in tcp_results]
+        tcp_latency = {n.fingerprint(): lat for n, lat, _ in tcp_results}
+        verified_ips = {n.fingerprint(): ip for n, _, ip in tcp_results}
     else:
         print("[4/6] 跳过 TCP 预筛选")
         tcp_latency = {}
@@ -349,6 +414,7 @@ async def run(args):
             request_timeout=args.probe_timeout,
             min_latency_ms=0,
             probe_only=True,
+            verified_ips=verified_ips,
         )
         probe_results = await probe_tester.test_all(nodes, progress_every=100)
         probe_pass_fps = {r.node.fingerprint() for r in probe_results if r.success}
@@ -370,11 +436,10 @@ async def run(args):
     nodes_after_probe = len(nodes)  # probe 后的节点数
 
     # 5) 真实代理测试（sing-box）
-    valid: list[tuple] = []  # [(node, latency_ms, jitter_ms)]
-    scored_valid: list[tuple] = []  # [(node, latency_ms, jitter_ms, score, source, breakdown)]
+    valid: list[tuple] = []  # verified 候选 [(node, latency_ms, jitter_ms)]，只含首次全量通过
+    scored_valid: list[tuple] = []  # 全部真测通过（含 cn-block 复测）[(node, latency, jitter, score, source, breakdown, result, bonus)]
     results = []  # 保存全部测试结果（含失败），供统计使用
-    cn_block_retry_results = []
-    cn_block_retry_valid: list[tuple] = []
+    cn_block_retry_success_fps: set[str] = set()
     real_test_passed = False
     real_ok_count = 0
     if args.real_test and nodes:
@@ -386,48 +451,57 @@ async def run(args):
             startup_wait=args.startup_wait,
             request_timeout=args.test_timeout,
             min_latency_ms=args.min_latency,
+            verified_ips=verified_ips,
         )
         results = await tester.test_all(nodes)
+
+        # cn-block 复测：复测结果替换首次失败记录，与首次通过节点共用同一套评分与 top_n 排序
+        cn_block_retry_fps: set[str] = set()
+        if args.global_output and results:
+            cn_block_nodes = [r.node for r in results if not r.success and r.error.startswith("cn-block:")]
+            if cn_block_nodes:
+                print(f"      Global 兼顾复测（跳过百度连通）: {len(cn_block_nodes)} 个...")
+                global_tester = SingBoxTester(
+                    sb_path=args.singbox,
+                    concurrency=args.test_concurrency,
+                    startup_wait=args.startup_wait,
+                    request_timeout=args.test_timeout,
+                    min_latency_ms=args.min_latency,
+                    skip_target_kinds={"cn-block"},
+                    verified_ips=verified_ips,
+                )
+                retry_results = await global_tester.test_all(cn_block_nodes)
+                retry_by_fp = {r.node.fingerprint(): r for r in retry_results}
+                cn_block_retry_fps = {n.fingerprint() for n in cn_block_nodes}
+                cn_block_retry_success_fps = {fp for fp, r in retry_by_fp.items() if r.success}
+                results = [
+                    retry_by_fp.get(r.node.fingerprint(), r)
+                    if (not r.success and r.error.startswith("cn-block:")) else r
+                    for r in results
+                ]
+                print(f"      Global 追加可用: {len(cn_block_retry_success_fps)}/{len(cn_block_nodes)}")
 
         # Load node stability for scoring boost
         stability_data = load_node_stability(args.output_dir)
         stable_fingerprints = set(get_stable_nodes(stability_data, min_consecutive=2)) if stability_data else set()
 
-        scored_valid = []
-        for r in results:
-            if not r.success:
-                continue
-
-            fp = r.node.fingerprint()
-            src_name = node_source_map.get(fp, "unknown")
-            score_input = ScoreInput(
-                latency_ms=r.latency_ms,
-                jitter_ms=r.jitter_ms,
-                tcp_latency_ms=tcp_latency.get(fp, 0),
-                protocol=r.node.type,
-                source=src_name,
-                protocol_rates=protocol_rates,
-                source_rates=source_rates,
-                speed_kbps=getattr(r, "speed_kbps", 0),
-                fingerprint_resistance=getattr(r, "fingerprint_resistance_score", 0.0),
-            )
-            score = calculate_score(score_input, scoring_config)
-            breakdown = calculate_score_breakdown(score_input, scoring_config)
-
-            # Stability bonus: 连续多轮通过的节点更值得信赖, 给予评分加成
-            stability_bonus = 0.0
-            if fp in stable_fingerprints:
-                # 连续通过 2 轮 +2, 3 轮 +3, 上限 +5 (满分 100 内)
-                stability_count = stability_data.get(fp, {}).get("consecutive_pass", 0) if stability_data else 0
-                stability_bonus = min(5.0, float(stability_count))
-                score = round(score + stability_bonus, 2)
-
-            scored_valid.append((r.node, r.latency_ms, r.jitter_ms, score, src_name, breakdown, r, stability_bonus))
-
-        scored_valid.sort(key=lambda x: (-x[3], x[1]))
-        valid = [(n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid]
-        real_test_passed = bool(valid)
-        real_ok_count = len(valid)
+        scored_valid = score_test_results(
+            results,
+            node_source_map=node_source_map,
+            tcp_latency=tcp_latency,
+            protocol_rates=protocol_rates,
+            source_rates=source_rates,
+            scoring_config=scoring_config,
+            stability_data=stability_data,
+            stable_fingerprints=stable_fingerprints,
+        )
+        # verified 只看首次全量通过；cn-block 复测通过只进 global
+        valid = [
+            (n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid
+            if n.fingerprint() not in cn_block_retry_fps
+        ]
+        real_test_passed = bool(scored_valid)
+        real_ok_count = len(scored_valid)
         # E2 回测数据：记录每轮的完整打分明细，供权重调优分析
         try:
             import json as _json
@@ -450,29 +524,10 @@ async def run(args):
                             "count": len(_details), "nodes": _details}, _f)
         except Exception as _e:
             print(f"      score_details 写入失败（{type(_e).__name__}），不影响主流程")
-        print(f"      真实可用: {len(valid)}/{len(nodes)}")
-        print(f"[funnel] stage=real_test in={len(nodes)} out={len(valid)}")
-        if valid:
-            print(f"      最快: {valid[0][1]:.1f}ms  最慢: {valid[-1][1]:.1f}ms")
-
-        if args.global_output and results:
-            cn_block_nodes = [r.node for r in results if (not r.success and r.error.startswith("cn-block:"))]
-            if cn_block_nodes:
-                print(f"      Global 兼顾复测（跳过百度连通）: {len(cn_block_nodes)} 个...")
-                global_tester = SingBoxTester(
-                    sb_path=args.singbox,
-                    concurrency=args.test_concurrency,
-                    startup_wait=args.startup_wait,
-                    request_timeout=args.test_timeout,
-                    min_latency_ms=args.min_latency,
-                    skip_target_kinds={"cn-block"},
-                )
-                cn_block_retry_results = await global_tester.test_all(cn_block_nodes)
-                cn_block_retry_valid = sorted(
-                    [(r.node, r.latency_ms, r.jitter_ms) for r in cn_block_retry_results if r.success],
-                    key=lambda x: x[1],
-                )
-                print(f"      Global 追加可用: {len(cn_block_retry_valid)}/{len(cn_block_nodes)}")
+        print(f"      真实可用: {real_ok_count}/{len(nodes)}")
+        print(f"[funnel] stage=real_test in={len(nodes)} out={real_ok_count}")
+        if scored_valid:
+            print(f"      最快: {scored_valid[0][1]:.1f}ms  最慢: {scored_valid[-1][1]:.1f}ms")
         # real_test 计时包含评分循环 + cn-block 复测（之前在 test_all 后提前结算，归属错误）
         stage_durations["real_test"] = round(time.time() - stage_start, 1)
         stage_start = time.time()
@@ -480,10 +535,6 @@ async def run(args):
         print("[5/6] 跳过真实测试")
         stage_durations["real_test"] = 0.0
         stage_start = time.time()
-
-    if not args.real_test:
-        cn_block_retry_results = []
-        cn_block_retry_valid = []
 
     # TCP 延迟只保留为"是否可达"信息, 不参与延迟排序. 真测 0 通过时降级.
     degraded_mode = False
@@ -561,11 +612,14 @@ async def run(args):
     # 国内检查完全失败时，verified 优先保留上一轮（避免把未经国内验证的节点当作 verified 发布）
     china_check_failed = False
     # 明文 HTTP/SOCKS 不进入 verified/global（all.* 仍保留完整池）
-    plaintext_dropped = sum(1 for n, _, _ in valid if is_plaintext_proxy(n))
-    plaintext_dropped += sum(1 for n, _, _ in cn_block_retry_valid if is_plaintext_proxy(n))
-    if plaintext_dropped:
+    if real_test_passed:
+        plaintext_dropped = sum(1 for t in scored_valid if is_plaintext_proxy(t[0]))
+        scored_valid = [t for t in scored_valid if not is_plaintext_proxy(t[0])]
         valid = [v for v in valid if not is_plaintext_proxy(v[0])]
-        cn_block_retry_valid = [v for v in cn_block_retry_valid if not is_plaintext_proxy(v[0])]
+    else:
+        plaintext_dropped = sum(1 for n, _, _ in valid if is_plaintext_proxy(n))
+        valid = [v for v in valid if not is_plaintext_proxy(v[0])]
+    if plaintext_dropped:
         print(f"      剔除明文 HTTP/SOCKS 代理: {plaintext_dropped} 个")
     # 海外真测通过的完整列表：global.* 以它为准，国内检查只决定 verified.*
     overseas_valid = list(valid)
@@ -596,9 +650,11 @@ async def run(args):
     stage_start = time.time()  # generate 只计文件写入，不含 china_check（去双重计数）
     top = valid[:args.top_n]
     final_nodes = build_output_nodes(valid, flag_map, args.top_n)
-    # global = 全部海外真测通过 + 跳过百度复测通过（不受国内检查影响）
-    # 与 verified 一致按综合评分排序（之前按延迟重排，丢掉了评分里的稳定性/抗检测等因子）；复测通过的追加在后
-    global_valid = overseas_valid + cn_block_retry_valid
+    # global = 全部海外真测通过 + 跳过百度复测通过（不受国内检查影响），共用一套评分排序后取 top_n
+    if real_test_passed:
+        global_valid = [(n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid]
+    else:
+        global_valid = overseas_valid
     global_nodes = build_output_nodes(global_valid, flag_map, args.top_n)
 
     # 6) 生成输出
@@ -631,15 +687,16 @@ async def run(args):
         n_top = write_outputs(verified_nodes, args.output_dir, prefix="verified", repo_path=args.repo, branch=args.branch)
         # P0: 分块输出 (verified)
         write_chunked_outputs(verified_nodes, args.output_dir, prefix="verified",
-                             repo_path=args.repo, branch=args.branch, chunk_size=100)
+                             repo_path=args.repo, branch=args.branch, chunk_size=100, flag_map=flag_map)
         # P1: 协议分文件输出 (verified)
         stage_durations["write_verified"] = round(time.time() - _w0, 1)
         write_protocol_outputs(verified_nodes, args.output_dir, prefix="verified",
-                              repo_path=args.repo, branch=args.branch)
+                              repo_path=args.repo, branch=args.branch, flag_map=flag_map)
         output_guard["verified"] = {"preserved": False, "previous_count": previous_verified, "proposed_count": n_top}
         if verified_reason:
             output_guard["verified"]["reason"] = verified_reason
 
+    global_extra_from_cn_block = 0
     if args.global_output:
         previous_global = count_existing_urls(args.output_dir, "global")
         proposed_global = len([n for n in global_nodes if n])
@@ -661,14 +718,17 @@ async def run(args):
             print(f"      global.* 保留上一轮: {previous_global}（原因: {global_reason}，本轮候选 {proposed_global}）")
         else:
             global_nodes_to_write = [] if global_action == "empty" else global_nodes
+            global_extra_from_cn_block = sum(
+                1 for n in global_nodes_to_write if n.fingerprint() in cn_block_retry_success_fps
+            )
             _w0 = time.time()
             n_global = write_outputs(global_nodes_to_write, args.output_dir, prefix="global", repo_path=args.repo, branch=args.branch)
             # P0: 分块输出 (global)
             write_chunked_outputs(global_nodes_to_write, args.output_dir, prefix="global",
-                                 repo_path=args.repo, branch=args.branch, chunk_size=100)
+                                 repo_path=args.repo, branch=args.branch, chunk_size=100, flag_map=flag_map)
             # P1: 协议分文件输出 (global)
             write_protocol_outputs(global_nodes_to_write, args.output_dir, prefix="global",
-                                  repo_path=args.repo, branch=args.branch)
+                                  repo_path=args.repo, branch=args.branch, flag_map=flag_map)
             # 按地区分文件（基于 global，覆盖面更大）
             write_region_outputs(global_nodes_to_write, args.output_dir)
             output_guard["global"] = {"preserved": False, "previous_count": previous_global, "proposed_count": n_global}
@@ -678,7 +738,7 @@ async def run(args):
         n_global = 0
     # 同时生成全量备份(未测速,供客户端再测)
     # all.* = dedup 后完整池(不含质量过滤/TCP/测速),客户端可全测
-    all_valid = dedup_pool
+    all_valid = apply_flag_prefixes(dedup_pool, flag_map)
     _w0 = time.time()
     n_all = write_outputs(
         all_valid,
@@ -746,7 +806,7 @@ async def run(args):
         "nodes_verified_output": n_top,
         "nodes_global_output": n_global,
         "output_guard": output_guard,
-        "nodes_global_extra_from_cn_block": len(cn_block_retry_valid),
+        "nodes_global_extra_from_cn_block": global_extra_from_cn_block,
         "global_skip_target_kinds": ["cn-block"] if args.global_output else [],
         "nodes_all_output": n_all,
         "all_output_mode": args.all_output_mode,

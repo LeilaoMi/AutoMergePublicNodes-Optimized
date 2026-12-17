@@ -364,7 +364,8 @@ class M04SsrfTests(unittest.TestCase):
         with patch("main._resolve_safe_ips", fake_resolve_safe), \
              patch("asyncio.open_connection", fake_open_connection):
             results = asyncio.run(m.tcp_check_batch(nodes, concurrency=2, timeout=1, error_counts=errors))
-        self.assertEqual([n.tag for n, _ in results], ["ok"])
+        self.assertEqual([n.tag for n, _, _ in results], ["ok"])
+        self.assertEqual(results[0][2], "93.184.216.34")
         self.assertEqual(connected, [("93.184.216.34", 80)])
         self.assertEqual(errors.get("SSRFBlocked"), 1)
 

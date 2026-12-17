@@ -57,7 +57,11 @@ def filter_rule_reasons(n: Node, rules: dict[str, Any]) -> list[str]:
     blocked = rules.get("blocked") or {}
     reasons: list[str] = []
 
-    ports = {int(p) for p in blocked.get("ports", list(PORT_BLOCKLIST)) if str(p).lstrip("-").isdigit()}
+    ports_raw = blocked.get("ports", list(PORT_BLOCKLIST))
+    if ports_raw is None:
+        # 显式写 `ports:`（YAML null）按校验器语义视为空列表，不能迭代 None
+        ports_raw = []
+    ports = {int(p) for p in ports_raw if str(p).lstrip("-").isdigit()}
     if n.server_port in ports:
         reasons.append(f"port:{n.server_port}")
 

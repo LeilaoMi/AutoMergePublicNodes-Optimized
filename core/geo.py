@@ -180,7 +180,8 @@ async def geo_flag_map(
             domains.append(server)
 
     resolved_pairs: list[tuple[str, str]] = [(ip, ip) for ip in direct_ips]
-    for i in range(0, min(len(domains), max_domain_resolves), 100):
+    domains = domains[:max(0, max_domain_resolves)]
+    for i in range(0, len(domains), 100):
         chunk = domains[i:i + 100]
         resolved_pairs.extend(zip(chunk, await asyncio.gather(*[_resolve_server(server) for server in chunk])))
 

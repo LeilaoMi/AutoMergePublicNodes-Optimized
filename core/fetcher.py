@@ -319,20 +319,29 @@ async def fetch_all(sources: list[Source], concurrency: int = 30, timeout: int =
             return await fetch_source(session, src, timeout)
 
     async with aiohttp.ClientSession(connector=connector, headers=headers) as session:
-        tasks = [asyncio.create_task(_wrapped(session, s)) for s in sources if s.enabled]
+        task_sources = [(asyncio.create_task(_wrapped(session, s)), s) for s in sources if s.enabled]
+        tasks = [task for task, _ in task_sources]
         try:
             return await asyncio.wait_for(asyncio.gather(*tasks), timeout=overall_timeout)
         except TimeoutError:
-            logger.warning("fetch_all overall timeout (%ss), returning partial results", overall_timeout)
-            done_results = []
-            for t in tasks:
-                if t.done() and not t.cancelled() and t.exception() is None:
-                    done_results.append(t.result())
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
+            logger.warning("fetch_all overall timeout (%ss), returning partial results with timeout records",
+                           overall_timeout)
+            results: list[FetchResult] = []
+            for task, src in task_sources:
+                if task.done() and not task.cancelled():
+                    exc = task.exception()
+                    if exc is None:
+                        results.append(task.result())
+                        continue
+                    results.append(FetchResult(source=src, success=False,
+                                               error=f"{type(exc).__name__}: {exc}"[:200]))
+                else:
+                    results.append(FetchResult(source=src, success=False, error="overall-timeout"))
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            return done_results
+            return results
 
 
 def load_sources(path: str) -> list[Source]:
@@ -350,7 +359,7 @@ def load_sources(path: str) -> list[Source]:
                 name=entry.get("name", ""),
                 kind=entry.get("kind", "url"),
                 enabled=entry.get("enabled", True),
-                ignore_protocols=set(entry.get("ignore_protocols", [])),
+                ignore_protocols=set(entry.get("ignore_protocols") or []),
                 max_nodes=int(entry.get("max_nodes", 0)),
             )
             sources.append(src)

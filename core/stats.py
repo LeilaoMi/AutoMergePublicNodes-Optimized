@@ -91,6 +91,29 @@ def load_historical_pass_rates(output_dir: str) -> tuple[dict[str, float], dict[
     return protocol_rates, source_rates
 
 
+def load_source_dead_counts(output_dir: str) -> dict[str, int]:
+    """读取上一轮 stats.json 中各来源的连续死亡次数，供本轮 +1 继承。"""
+    stats_path = Path(output_dir) / "stats.json"
+    if not stats_path.exists():
+        return {}
+    try:
+        stats = json.loads(stats_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    scores = stats.get("source_scores") if isinstance(stats, dict) else None
+    if not isinstance(scores, dict):
+        return {}
+    counts: dict[str, int] = {}
+    for name, data in scores.items():
+        if not isinstance(data, dict):
+            continue
+        try:
+            counts[str(name)] = int(data.get("consecutive_dead", 0) or 0)
+        except (TypeError, ValueError):
+            counts[str(name)] = 0
+    return counts
+
+
 # ============================================================
 # Node stability tracking (per-fingerprint pass/fail history)
 # ============================================================
