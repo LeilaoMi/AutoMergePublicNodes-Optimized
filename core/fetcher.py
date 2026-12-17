@@ -38,11 +38,17 @@ class Source:
 
     @property
     def resolved_url(self) -> str:
-        """处理动态 URL（日期模板）"""
-        if "%" not in self.url:
+        """处理动态 URL（日期模板）
+
+        只有 kind="dynamic" 的源把 URL 当模板；其余源的 % 是百分号编码，必须原样保留。
+        """
+        if self.kind != "dynamic" or "%" not in self.url:
             return self.url
         now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
-        return now.strftime(self.url)
+        # strftime 会把 %20（宽度 20）、%B、%E4 当日期指令吃掉，a%20b 会变成 20 宽的 "Dec" 填充。
+        # 先把编码里的 % 写成 %%，strftime 再原样还原成 %，留下 %Y/%m/%d 这类真指令参与展开。
+        protected = PERCENT_ESCAPE_RE.sub(lambda m: "%" + m.group(0), self.url)
+        return now.strftime(protected)
 
 
 @dataclass
@@ -56,6 +62,9 @@ class FetchResult:
 
 
 JSDELIVR_RE = re.compile(r"https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(?:refs/heads/)?([^/]+)/(.+)")
+
+# URL 里的 %XX 是百分号编码（%20、%2F、%E4），不是日期指令
+PERCENT_ESCAPE_RE = re.compile(r"%[0-9A-Fa-f]{2}")
 
 # §2.6 单源最大下载字节数, 超过直接 reject, 防止恶意源喂大文件吃光内存
 MAX_FETCH_BYTES = 20 * 1024 * 1024
