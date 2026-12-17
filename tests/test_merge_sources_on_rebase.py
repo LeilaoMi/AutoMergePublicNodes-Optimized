@@ -1,0 +1,247 @@
+"""`tools/merge_sources_on_rebase.py` 的单元测试（先红后绿）。
+
+合并契约：以条目 URL 身份为键，只把 base→ours 的逐键差异搬到上游版本上；
+上游本轮新增的源原样保留。任一侧解析不了就非零退出，不给工作流一份丢掉内容的配置。
+工具按 `tools/check_active_sources.py` 的写法读仓库根的固定路径，所以测试 chdir 到临时仓库根。
+"""
+from __future__ import annotations
+
+import io
+import os
+import sys
+import tempfile
+import unittest
+from collections.abc import Mapping, Sequence
+from contextlib import redirect_stdout
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.merge_sources_on_rebase import main  # noqa: E402
+
+BASE = """\
+sources:
+- url: https://example.com/a.txt
+  name: a
+  kind: url
+- url: https://example.com/b.txt
+  name: b
+  kind: url
+  max_nodes: 100
+"""
+
+SNAPSHOT_DIR = Path(".git/autonodes-sources")
+
+
+def _dump(sources: Sequence[Mapping[str, Any]]) -> str:
+    return yaml.dump({"sources": sources}, allow_unicode=True, sort_keys=False)
+
+
+class MergeSourcesOnRebaseTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="merge-sources-")
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        previous = Path.cwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, previous)
+        (self.root / "config").mkdir()
+        (self.root / SNAPSHOT_DIR).mkdir(parents=True)
+
+    def write_snapshots(self, base: str, ours: str, theirs: str) -> None:
+        (self.root / SNAPSHOT_DIR / "sources.round-start.yaml").write_text(base, encoding="utf-8")
+        (self.root / SNAPSHOT_DIR / "sources.round.yaml").write_text(ours, encoding="utf-8")
+        (self.root / SNAPSHOT_DIR / "sources.upstream.yaml").write_text(theirs, encoding="utf-8")
+
+    def run_tool(self, mode: str) -> tuple[int, str]:
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = main([mode])
+        return code, buffer.getvalue()
+
+    def sources_path(self) -> Path:
+        return self.root / "config" / "sources.yaml"
+
+    def merged_sources(self) -> dict[str, dict[str, Any]]:
+        payload = yaml.safe_load(self.sources_path().read_text(encoding="utf-8"))
+        return {entry["url"]: entry for entry in payload["sources"]}
+
+    def test_keeps_upstream_source_and_applies_round_disable(self) -> None:
+        """上游追加的新源不能丢，本轮的 enabled: false 要落到上游条目上。"""
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 100, "enabled": False},
+        ])
+        theirs = BASE + "- url: https://example.com/new.txt\n  name: new\n  kind: url\n  discovered: 2026-12-21\n"
+        self.write_snapshots(BASE, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        merged = self.merged_sources()
+        self.assertEqual(
+            sorted(merged), ["https://example.com/a.txt", "https://example.com/b.txt", "https://example.com/new.txt"]
+        )
+        self.assertIs(merged["https://example.com/b.txt"]["enabled"], False)
+        self.assertEqual(merged["https://example.com/new.txt"]["name"], "new")
+        self.assertIn("https://example.com/new.txt", stdout)
+
+    def test_field_level_changes_merge_with_upstream_edits(self) -> None:
+        """本轮改 max_nodes、上游改名，两边都不能被对方整条覆盖。"""
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 200},
+        ])
+        theirs = """\
+sources:
+- url: https://example.com/a.txt
+  name: a
+  kind: url
+- url: https://example.com/b.txt
+  name: b-renamed
+  kind: url
+  max_nodes: 100
+"""
+        self.write_snapshots(BASE, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        entry = self.merged_sources()["https://example.com/b.txt"]
+        self.assertEqual(entry["name"], "b-renamed")
+        self.assertEqual(entry["max_nodes"], 200)
+
+    def test_round_removal_wins_over_upstream_copy(self) -> None:
+        ours = _dump([{"url": "https://example.com/a.txt", "name": "a", "kind": "url"}])
+        self.write_snapshots(BASE, ours, BASE)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        self.assertEqual(sorted(self.merged_sources()), ["https://example.com/a.txt"])
+
+    def test_round_addition_is_appended_once(self) -> None:
+        added = {"url": "https://example.com/c.txt", "name": "c", "kind": "url"}
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 100},
+            added,
+        ])
+        theirs = BASE + "- url: https://example.com/c.txt\n  name: c\n  kind: url\n"
+        self.write_snapshots(BASE, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        self.assertEqual(len(self.merged_sources()), 3)
+
+    def test_no_round_change_keeps_upstream_untouched(self) -> None:
+        theirs = BASE + "- url: https://example.com/new.txt\n  name: new\n  kind: url\n"
+        self.write_snapshots(BASE, BASE, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        self.assertEqual(
+            self.sources_path().read_text(encoding="utf-8").strip(),
+            theirs.strip(),
+            "本轮没改配置时，合并结果应当就是上游版本",
+        )
+
+    def test_unparsable_upstream_exits_without_writing(self) -> None:
+        self.write_snapshots(BASE, BASE, 'sources: ["https://example.com/unclosed\n')
+        self.sources_path().write_text(BASE, encoding="utf-8")
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 2, stdout)
+        self.assertEqual(self.sources_path().read_text(encoding="utf-8"), BASE, "解析失败时不能改写配置")
+        self.assertIn("上游配置", stdout)
+
+    def test_check_flags_missing_upstream_source(self) -> None:
+        theirs = BASE + "- url: https://example.com/new.txt\n  name: new\n  kind: url\n"
+        self.write_snapshots(BASE, BASE, theirs)
+        # 旧行为（-Xtheirs）解出来的文件：本轮版本，上游新源不在里面
+        self.sources_path().write_text(BASE, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 1, stdout)
+        self.assertIn("https://example.com/new.txt", stdout)
+
+    def test_check_flags_lost_disable_flag(self) -> None:
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 100, "enabled": False},
+        ])
+        self.write_snapshots(BASE, ours, BASE)
+        self.sources_path().write_text(BASE, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 1, stdout)
+        self.assertIn("https://example.com/b.txt", stdout)
+        self.assertIn("enabled", stdout)
+
+    def test_check_flags_unapplied_field_change(self) -> None:
+        """本轮把 max_nodes 改成 200、磁盘还是 100：只比 enabled 会漏掉这种不一致。"""
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 200},
+        ])
+        self.write_snapshots(BASE, ours, BASE)
+        self.sources_path().write_text(BASE, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 1, stdout)
+        self.assertIn("https://example.com/b.txt", stdout)
+        self.assertIn("max_nodes", stdout)
+
+    def test_check_flags_dropped_field(self) -> None:
+        """本轮删掉 max_nodes、磁盘还留着：字段删除也要能被发现。"""
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url"},
+        ])
+        self.write_snapshots(BASE, ours, BASE)
+        self.sources_path().write_text(BASE, encoding="utf-8")
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 1, stdout)
+        self.assertIn("max_nodes", stdout)
+
+    def test_check_accepts_correctly_merged_file(self) -> None:
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url", "max_nodes": 100, "enabled": False},
+        ])
+        theirs = BASE + "- url: https://example.com/new.txt\n  name: new\n  kind: url\n"
+        self.write_snapshots(BASE, ours, theirs)
+        self.assertEqual(self.run_tool("--write")[0], 0)
+
+        code, stdout = self.run_tool("--check")
+
+        self.assertEqual(code, 0, stdout)
+
+    def test_url_identity_ignores_default_port(self) -> None:
+        """`:443` 换写法的同一条源不能被当成两条。"""
+        base = "sources:\n- url: https://example.com/a.txt\n  name: a\n  kind: url\n"
+        ours = "sources:\n- url: https://example.com/a.txt\n  name: a\n  kind: url\n  enabled: false\n"
+        theirs = "sources:\n- url: https://example.com:443/a.txt\n  name: a\n  kind: url\n"
+        self.write_snapshots(base, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        payload = yaml.safe_load(self.sources_path().read_text(encoding="utf-8"))
+        self.assertEqual(len(payload["sources"]), 1)
+        self.assertIs(payload["sources"][0]["enabled"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

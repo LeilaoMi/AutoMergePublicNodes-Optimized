@@ -276,33 +276,78 @@ jobs:
             git rm -q --cached --ignore-unmatch "output/$f"
           done
           git add output/ README.md config/sources.yaml 2>/dev/null || true
+          validate_sources_config() {
+            python tools/validate_config.py \
+              --sources config/sources.yaml \
+              --filter-rules config/filter_rules.yaml \
+              --scoring-rules 'config/scoring*.yaml'
+          }
           if git diff --staged --quiet; then
             echo "no changes"
           else
+            # config/sources.yaml 不是本轮的产物：audit 的自动禁用会整份重写它，
+            # discover-sources.yml 同时会往末尾追加新源。撞车时只能把「本轮改了什么」
+            # 搬到上游版本上，不能拿本轮的整份文件覆盖上游。三份输入放在 .git/ 下，
+            # 工具按固定路径读（CLI 传路径会把仓库写穿），不进版本库。
+            SNAPSHOT_DIR=".git/autonodes-sources"
+            mkdir -p "$SNAPSHOT_DIR"
+            git show "HEAD:config/sources.yaml" > "$SNAPSHOT_DIR/sources.round-start.yaml"
+            cp config/sources.yaml "$SNAPSHOT_DIR/sources.round.yaml"
             git commit -m "chore: update nodes $(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M CST')"
             for i in 1 2 3 4 5; do
-              if git pull --rebase --autostash --strategy-option=theirs origin "$BRANCH"; then
-                git push origin HEAD:"$BRANCH" && break
+              git fetch origin "$BRANCH"
+              # 快照与 rebase 必须指向同一个提交：再 pull 一次会在快照之后重新 fetch，
+              # 目标换成没留快照的更新提交，合并就缺了那一段新源
+              UPSTREAM_SHA=$(git rev-parse "origin/$BRANCH")
+              if ! git show "$UPSTREAM_SHA:config/sources.yaml" > "$SNAPSHOT_DIR/sources.upstream.yaml"; then
+                echo "::error::读不到 $UPSTREAM_SHA 的 config/sources.yaml，拒绝继续"
+                exit 1
+              fi
+              if git rebase --autostash "$UPSTREAM_SHA"; then
+                # 上游新增的源一条都不能丢；对不上就中止，宁可这轮不发节点
+                # 也不覆盖别人刚提交的配置
+                if ! python tools/merge_sources_on_rebase.py --check; then
+                  echo "::error::rebase 后的 config/sources.yaml 与本轮改动 + 上游版本对不上，拒绝推送"
+                  exit 1
+                fi
+                validate_sources_config
+                if git push origin HEAD:"$BRANCH"; then
+                  break
+                fi
+                echo "::warning::push 被拒绝（上游在 rebase 后又前进），重新取快照重试"
               else
                 # rebase 冲突：output/ 和 README.md 是本轮自动生成的，以 CI 版本为准
                 # （rebase 语境下 --theirs = 正在 replay 的 CI commit，--ours = 上游）
                 CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+                RESOLVED=0
                 if [ -n "$CONFLICTS" ]; then
-                  echo "$CONFLICTS" | while read -r f; do
+                  RESOLVED=1
+                  while read -r f; do
                     case "$f" in
                       # 本轮删除、上游修改（如迁到 data 分支的大文件）时 --theirs 取不到文件，按删除处理
                       output/*|README.md) if git checkout --theirs -- "$f" 2>/dev/null; then git add "$f"; else git rm -q -- "$f"; fi ;;
+                      # 配置不按 CI 版本覆盖：上游版本做底，只叠本轮改动，再按合并结果重跑校验
+                      config/sources.yaml)
+                        if python tools/merge_sources_on_rebase.py --write && validate_sources_config; then
+                          git add config/sources.yaml
+                        else
+                          RESOLVED=0
+                        fi ;;
+                      *) RESOLVED=0 ;;
                     esac
-                  done
-                  # 还有未解决的冲突则放弃
-                  REMAIN=$(git diff --name-only --diff-filter=U || true)
-                  if [ -z "$REMAIN" ] && GIT_EDITOR=true git rebase --continue; then
-                    git push origin HEAD:"$BRANCH" && break
-                  fi
+                  done <<< "$CONFLICTS"
                 fi
-                git rebase --abort 2>/dev/null || true
-                echo "::error::rebase failed; refusing to force push automatically"
-                exit 1
+                # 还有未解决的冲突则放弃
+                REMAIN=$(git diff --name-only --diff-filter=U || true)
+                if [ "$RESOLVED" != "1" ] || [ -n "$REMAIN" ] || ! GIT_EDITOR=true git rebase --continue; then
+                  git rebase --abort 2>/dev/null || true
+                  echo "::error::rebase failed; refusing to force push automatically"
+                  exit 1
+                fi
+                if git push origin HEAD:"$BRANCH"; then
+                  break
+                fi
+                echo "::warning::push 被拒绝（上游在 rebase 后又前进），重新取快照重试"
               fi
               if [ "$i" = "5" ]; then
                 echo "::error::git push failed after 5 attempts"
