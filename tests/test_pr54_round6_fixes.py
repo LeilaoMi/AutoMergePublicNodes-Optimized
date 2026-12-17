@@ -219,15 +219,16 @@ class I3ActiveSourceLimitCheckTests(unittest.TestCase):
     """I3：rebase 之后、push 之前复核活跃源上限 120。"""
 
     def _run_tool(self, config_text: str, *extra: str) -> subprocess.CompletedProcess[str]:
-        tmp_dir = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
-        target = tmp_dir / "sources.yaml"
-        target.write_text(config_text, encoding="utf-8")
+        # 工具只按固定相对路径读仓库内的 config/sources.yaml，单测把临时目录当成仓库根
+        tmp_root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp_root, ignore_errors=True)
+        (tmp_root / "config").mkdir()
+        (tmp_root / "config/sources.yaml").write_text(config_text, encoding="utf-8")
         return subprocess.run(
-            [sys.executable, str(ROOT / "tools/check_active_sources.py"), "--sources", str(target), *extra],
+            [sys.executable, str(ROOT / "tools/check_active_sources.py"), *extra],
             capture_output=True,
             text=True,
-            cwd=ROOT,
+            cwd=tmp_root,
             check=False,
         )
 
@@ -264,6 +265,19 @@ class I3ActiveSourceLimitCheckTests(unittest.TestCase):
         result = self._run_tool("sources: [\n")
         self.assertEqual(result.returncode, 1)
 
+    def test_missing_config_fails_closed(self) -> None:
+        tmp_root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp_root, ignore_errors=True)
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools/check_active_sources.py")],
+            capture_output=True,
+            text=True,
+            cwd=tmp_root,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("config/sources.yaml", result.stderr)
+
     def test_limit_override(self) -> None:
         result = self._run_tool(self._sources(121), "--max-active-sources", "121")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -271,6 +285,8 @@ class I3ActiveSourceLimitCheckTests(unittest.TestCase):
     def test_workflow_checks_active_limit_before_push(self) -> None:
         workflow = (ROOT / ".github/workflows/discover-sources.yml").read_text(encoding="utf-8")
         self.assertIn("tools/check_active_sources.py", workflow)
+        # 工具只读仓库内的固定路径：workflow 不该再传 --sources
+        self.assertNotIn("check_active_sources.py --sources", workflow)
         loop_start = workflow.index("for attempt in 1 2 3 4 5")
         push = workflow.index('git push origin "HEAD:$DEFAULT_BRANCH"', loop_start)
         rebase_branch = workflow[loop_start:push]

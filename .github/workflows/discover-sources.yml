@@ -129,7 +129,7 @@ jobs:
           check_active_sources() {
             # 活跃源上限是自设策略，validate_config 不管数量；发现工具只在运行前算过一次名额，
             # rebase 把并发新增并进来后必须按当前配置重算，否则会推出 121 个以上活跃源
-            python tools/check_active_sources.py --sources config/sources.yaml
+            python tools/check_active_sources.py
           }
           for attempt in 1 2 3 4 5; do
             if git pull --rebase --autostash origin "$DEFAULT_BRANCH"; then

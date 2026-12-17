@@ -4,6 +4,9 @@
 自动发现工具只在运行开始时按"当时的配置"算一次名额；rebase 可能把并发维护者的
 新增并进来，让结果越过自设的活跃源上限。所以推送前要按 rebase 后的配置再数一遍。
 
+路径与 `tools/discover_new_sources.py` 一样写死在仓库根：这个检查只在本仓库根部
+运行，CLI 传路径会把仓库写穿（SonarCloud 也把它当 path injection）。
+
 退出码 0 = 未超限；非 0 = 超限或配置读不出来（不允许推超限配置）。
 """
 from __future__ import annotations
@@ -21,10 +24,11 @@ from core.discovery import (
     sources_list_is_valid,
 )
 
+SOURCES_PATH = Path("config/sources.yaml")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="复核活跃源数量未超过上限")
-    parser.add_argument("--sources", default="config/sources.yaml")
     parser.add_argument(
         "--max-active-sources",
         type=int,
@@ -33,15 +37,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    path = Path(args.sources)
     try:
-        config_text = path.read_text(encoding="utf-8")
+        config_text = SOURCES_PATH.read_text(encoding="utf-8")
     except OSError as exc:
-        print(f"::error::读取 {path} 失败：{exc}", file=sys.stderr)
+        print(f"::error::读取 {SOURCES_PATH} 失败：{exc}", file=sys.stderr)
         raise SystemExit(1) from None
     if not sources_list_is_valid(config_text):
         # 解析不出来时不能当成 0 个源放行
-        print(f"::error::{path} 里没有可解析的 sources 列表，无法核对活跃源数量", file=sys.stderr)
+        print(f"::error::{SOURCES_PATH} 里没有可解析的 sources 列表，无法核对活跃源数量", file=sys.stderr)
         raise SystemExit(1)
 
     active = count_active_sources(load_sources_entries(config_text))
