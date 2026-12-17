@@ -176,7 +176,14 @@ class CR43PublishGuardTests(unittest.TestCase):
         git(root, "init", "-q", "-b", "main", str(work))
         (work / ".gitignore").write_text((ROOT / ".gitignore").read_text(encoding="utf-8"), encoding="utf-8")
         (work / "README.md").write_text("# test\n", encoding="utf-8")
+        # Commit & push 现在会调 tools/ 里的配置合并与校验（config/sources.yaml 的并发保护），
+        # 这些脚本随 checkout 一起在 work 里，fixture 也要带上
+        shutil.copytree(ROOT / "tools", work / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "core", work / "core", ignore=shutil.ignore_patterns("__pycache__"))
         (work / "config").mkdir()
+        for extra in sorted((ROOT / "config").glob("*.yaml")):
+            if extra.name != "sources.yaml":
+                shutil.copy(extra, work / "config" / extra.name)
         (work / "config/sources.yaml").write_text("sources: []\n", encoding="utf-8")
         (work / "output").mkdir()
         (work / "output/verified.txt").write_text("old-verified\n", encoding="utf-8")
