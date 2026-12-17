@@ -41,6 +41,7 @@ from core.discovery import (
     parse_sources_config,
     url_rejection_reason,
 )
+from tests._page_fakes import page_commits  # noqa: E402
 from tools import discover_new_sources as dns
 from tools.discover_new_sources import (
     DiscoveryDeps,
@@ -78,21 +79,6 @@ def _base64_file(text: str) -> dict[str, Any]:
     return {"encoding": "base64", "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
 
 
-def _page_commits(url: str, body: Any) -> Any:
-    """静态 /commits? 响应按 per_page/page 切片，模拟真实 GitHub 分页（短页后接空页）。"""
-    if not isinstance(body, list) or "/commits?" not in url:
-        return body
-    from urllib.parse import parse_qs, urlsplit
-
-    query = parse_qs(urlsplit(url).query)
-    page = int(query.get("page", ["1"])[0])
-    per_page = int(query.get("per_page", ["100"])[0])
-    if page == 1:
-        return body[:per_page]
-    # 满页视为还有下一页（继续返回同一满页），短页之后给空页模拟真实末页
-    return body[:per_page] if len(body) >= per_page else []
-
-
 def _transport(routes: list[tuple[str, Any]]) -> Any:
     def _handler(url: str) -> tuple[int, bytes]:
         for prefix, payload in routes:
@@ -100,7 +86,7 @@ def _transport(routes: list[tuple[str, Any]]) -> Any:
                 body = payload(url) if callable(payload) else payload
                 if body is None:
                     return 404, b'{"message":"Not Found"}'
-                return 200, json.dumps(_page_commits(url, body)).encode("utf-8")
+                return 200, json.dumps(page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler

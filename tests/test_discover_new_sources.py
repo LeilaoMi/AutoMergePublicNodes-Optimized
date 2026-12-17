@@ -57,6 +57,7 @@ from core.discovery import (
     url_rejection_reason,
 )
 from core.parser import parse_content
+from tests._page_fakes import page_commits  # noqa: E402
 from tools.discover_new_sources import (
     DiscoveryDeps,
     build_parser,
@@ -563,21 +564,6 @@ class DiscoveryLogTests(unittest.TestCase):
         self.assertEqual(payload, {"runs": [{"run": 1}]})
 
 
-def _page_commits(url: str, body: Any) -> Any:
-    """静态 /commits? 响应按 per_page/page 切片，模拟真实 GitHub 分页（短页后接空页）。"""
-    if not isinstance(body, list) or "/commits?" not in url:
-        return body
-    from urllib.parse import parse_qs, urlsplit
-
-    query = parse_qs(urlsplit(url).query)
-    page = int(query.get("page", ["1"])[0])
-    per_page = int(query.get("per_page", ["100"])[0])
-    if page == 1:
-        return body[:per_page]
-    # 满页视为还有下一页（继续返回同一满页），短页之后给空页模拟真实末页
-    return body[:per_page] if len(body) >= per_page else []
-
-
 def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
     """按前缀匹配的假 transport；payload 可以是值或 url -> 值的函数。"""
 
@@ -591,7 +577,7 @@ def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
             body = payload(url) if callable(payload) else payload
             if body is None:
                 return default_status, b'{"message":"error"}'
-            return 200, json.dumps(_page_commits(url, body)).encode("utf-8")
+            return 200, json.dumps(page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler
