@@ -166,6 +166,9 @@ def repo_rejection_reason(repo: RepoInfo, now: datetime, policy: DiscoveryPolicy
 # URL 白名单
 # ============================================================
 
+_RAW_REFS_HEADS_RE = re.compile(r"^(?P<prefix>/[^/]+/[^/]+)/refs/heads/(?P<rest>.*)$")
+
+
 def normalize_source_url(url: str) -> str:
     """去重用的归一化形式：小写 scheme/host、去掉 userinfo 与 fragment。
 
@@ -192,8 +195,13 @@ def normalize_source_url(url: str) -> str:
         netloc = host_part
     else:
         netloc = f"{host_part}:{port}"
+    path = parts.path
+    if host_part == "raw.githubusercontent.com":
+        # raw 的 `/refs/heads/<branch>/` 与 `/<branch>/` 指向同一文件。分支写法不同
+        # 会让查重键分叉，同一订阅被当成新源再入库一次（配置里两种写法并存）。
+        path = _RAW_REFS_HEADS_RE.sub(r"\g<prefix>/\g<rest>", path, count=1)
     query = f"?{parts.query}" if parts.query else ""
-    return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
+    return f"{parts.scheme.lower()}://{netloc}{path}{query}"
 
 
 def source_identity(url: str) -> str:
@@ -568,11 +576,23 @@ def _sources_last_item_end_line(config_text: str) -> int | None:
     if not isinstance(node, yaml.SequenceNode) or not node.value:
         return None
     last_line = -1
+    seen: set[int] = set()
     stack: list[yaml.Node] = [node.value[-1]]
     while stack:
         current = stack.pop()
+        # 自引用别名（`&self [*self]`）的节点图有环，按节点身份去重才不会死循环
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
         if isinstance(current, yaml.ScalarNode):
             # column == 0 说明标量在上一行末结束（行尾换行把结束位置推到了下一行开头）
+            last_line = max(last_line, current.end_mark.line - (1 if current.end_mark.column == 0 else 0))
+        elif getattr(current, "flow_style", False) and isinstance(
+            current, (yaml.MappingNode, yaml.SequenceNode)
+        ):
+            # 流式容器（跨行 `{ ... }` / `[ ... ]`）必须取到闭合括号那一行；只看标量会把
+            # 插入点落在 `}` 之前，拆坏最后一个条目。块容器的 end_mark 会被尾部注释拉到文末，
+            # 所以块容器仍只按标量算。
             last_line = max(last_line, current.end_mark.line - (1 if current.end_mark.column == 0 else 0))
         elif isinstance(current, yaml.MappingNode):
             stack.extend(value for _, value in current.value)
@@ -757,13 +777,30 @@ def historical_removed_urls(
 # ============================================================
 
 def load_discovery_log(path: str | Path) -> list[dict[str, Any]]:
+    """读发现日志。只有文件不存在才算空历史；其余读取/解析失败一律抛错。
+
+    `--apply` 写日志时用这份历史拼新文件，把损坏读成空历史会让旧日志被只含本轮记录
+    的新内容整份替换，旧条目静默丢失（只能翻 Git 历史找回）。
+    """
     try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
         return []
-    runs = payload.get("runs") if isinstance(payload, dict) else payload
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DiscoveryError(f"发现日志 {path} 无法读取：{exc}") from exc
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise DiscoveryError(f"发现日志 {path} 不是合法 JSON：{exc}") from exc
+    if isinstance(payload, dict):
+        runs = payload.get("runs")
+    elif isinstance(payload, list):
+        # 兼容旧格式：顶层直接是记录数组
+        runs = payload
+    else:
+        runs = None
     if not isinstance(runs, list):
-        return []
+        raise DiscoveryError(f"发现日志 {path} 结构不合格：缺少 runs 列表")
     return [run for run in runs if isinstance(run, dict)]
 
 
@@ -882,18 +919,19 @@ class GitHubClient:
     def list_file_commits(self, full_name: str, path: str, limit: int = 300) -> CommitHistory:
         """列出改动过某个文件的提交（新→旧），用于重建历史 URL 黑名单。
 
-        页数由 `limit` 推导：多拉一条才能确认“历史是不是真结束了”，所以
-        `ceil((limit + 1) / per_page)` 页就是上限，不再有额外的固定页数封顶——
-        否则 `--history-commits` 调大到 1000 以上也拉不到东西，而报错却让用户继续调大。
-        只有确认读到最后一页才算完整。空数组才是“历史结束”；非数组响应与缺 `sha` 的
+        只把空数组当“历史结束”：非空短页也可能还有下一页，短页直接返回会拿不完整的
+        黑名单入库。每页至少贡献一条，累计超过 `limit` 就停，所以请求次数最多
+        `limit + 1` 次、由 `limit` 封顶，不另设固定页数上限——否则 `--history-commits`
+        调大到 1000 以上也拉不到东西，而报错却让用户继续调大。非数组响应与缺 `sha` 的
         条目都记进 ``self.errors`` 并标 truncated，调用方据此中止本轮，不用部分历史入库。
         """
         if limit <= 0:
             return CommitHistory(shas=[], truncated=True)
         per_page = min(limit + 1, HISTORY_COMMITS_PER_PAGE)
-        max_pages = (limit + 1 + per_page - 1) // per_page
         shas: list[str] = []
-        for page in range(1, max_pages + 1):
+        page = 0
+        while True:
+            page += 1
             params = urlencode({"path": path, "per_page": per_page, "page": page})
             payload = self._get_json(f"/repos/{full_name}/commits?{params}")
             if payload is None:
@@ -912,9 +950,6 @@ class GitHubClient:
             if len(shas) > limit:
                 # 末页不足一页也要先看累计数：多出来的那一条就说明历史已经超过上限
                 return CommitHistory(shas=shas[:limit], truncated=True)
-            if len(payload) < per_page:
-                return CommitHistory(shas=shas[:limit], truncated=False)
-        return CommitHistory(shas=shas[:limit], truncated=len(shas) > limit)
 
     def file_text(self, full_name: str, path: str, ref: str) -> str | None:
         """取某个提交里的文件文本。

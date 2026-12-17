@@ -10,15 +10,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.generator import atomic_write, regenerate_output_from_yaml
+from core.path_safety import UnsafePathError, confine_path
 from core.readme_updater import update_readme_stats
 from core.stats import build_trend_alerts
 
 PRESERVABLE_PREFIXES = ("verified", "global")
 
 
+def _read_confined_text(path: Path) -> str:
+    """读取允许目录内的文件；命令行传入的目录先经 confine_path 收口。"""
+    return confine_path(path).read_text(encoding="utf-8")
+
+
 def _preserved_prefixes(output_dir: Path) -> list[str]:
     try:
-        data = json.loads((output_dir / "stats.json").read_text(encoding="utf-8"))
+        data = json.loads(_read_confined_text(output_dir / "stats.json"))
     except (OSError, ValueError):
         return []
     guard = data.get("output_guard") or {}
@@ -33,9 +39,10 @@ def _preserved_prefixes(output_dir: Path) -> list[str]:
 
 
 def _sync_preserved_stats(out_dir: Path, result: dict[str, int], readme_path: str | None = None) -> list[str]:
+    out_dir = confine_path(out_dir)
     stats_path = out_dir / "stats.json"
     try:
-        stats = json.loads(stats_path.read_text(encoding="utf-8"))
+        stats = json.loads(_read_confined_text(stats_path))
     except (OSError, ValueError):
         return []
     if not isinstance(stats, dict):
@@ -54,16 +61,21 @@ def _sync_preserved_stats(out_dir: Path, result: dict[str, int], readme_path: st
     atomic_write(str(stats_path), json.dumps(stats, ensure_ascii=False, indent=2))
     _sync_latest_trend_run(out_dir, stats, result)
     if readme_path is None:
-        readme_path = str(out_dir.resolve().parent / "README.md")
-    if readme_path and Path(readme_path).exists():
-        update_readme_stats(readme_path, stats)
+        readme_path = str(out_dir.parent / "README.md")
+    if readme_path:
+        try:
+            readme = confine_path(readme_path)
+        except UnsafePathError:
+            readme = None
+        if readme is not None and readme.is_file():
+            update_readme_stats(str(readme), stats)
     return changed
 
 
 def _sync_latest_trend_run(out_dir: Path, stats: dict[str, object], result: dict[str, int]) -> None:
-    path = out_dir / "trend_history.json"
+    path = confine_path(out_dir) / "trend_history.json"
     try:
-        trend = json.loads(path.read_text(encoding="utf-8"))
+        trend = json.loads(_read_confined_text(path))
     except (OSError, ValueError):
         return
     if not isinstance(trend, dict) or not isinstance(trend.get("runs"), list) or not trend["runs"]:
@@ -85,7 +97,9 @@ def regenerate_preserved(
     branch: str = "main",
     readme_path: str | None = None,
 ) -> dict[str, int]:
-    out_dir = Path(output_dir)
+    out_dir = confine_path(output_dir)
+    if readme_path is not None:
+        readme_path = str(confine_path(readme_path))
     result: dict[str, int] = {}
     for prefix in _preserved_prefixes(out_dir):
         yaml_path = out_dir / f"{prefix}.yaml"

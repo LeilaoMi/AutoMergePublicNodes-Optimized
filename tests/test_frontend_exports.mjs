@@ -19,12 +19,11 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function findSingbox() {
+  // 只认显式路径与仓库内固定位置，不通过 PATH 解析可执行文件。
   const candidates = [process.env.SINGBOX_BIN, path.join(ROOT, "sing-box"), path.join(ROOT, "bin/sing-box")];
   for (const p of candidates) {
     if (p && fs.existsSync(p)) return p;
   }
-  const which = spawnSync("sh", ["-c", "command -v sing-box"], { encoding: "utf8" });
-  if (which.status === 0 && which.stdout.trim()) return which.stdout.trim();
   return null;
 }
 

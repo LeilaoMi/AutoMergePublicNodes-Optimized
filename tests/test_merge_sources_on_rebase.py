@@ -364,6 +364,60 @@ sources:
         self.assertIn("本轮停用未套用", stdout)
         self.assertIn("https://example.com/b.txt", stdout)
 
+    def test_withholds_disable_when_upstream_changed_ignore_protocols(self) -> None:
+        """上游改了 ignore_protocols：旧审计的死源结论基于旧过滤规则，不能直接套用。"""
+        base = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url",
+             "ignore_protocols": ["ssr"]},
+        ])
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url",
+             "ignore_protocols": ["ssr"], "enabled": False},
+        ])
+        theirs = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url",
+             "ignore_protocols": ["ssr", "tuic"]},
+        ])
+        self.write_snapshots(base, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        merged = self.merged_sources()["https://example.com/b.txt"]
+        self.assertEqual(merged["ignore_protocols"], ["ssr", "tuic"])
+        self.assertNotIn("enabled", merged)
+        self.assertIn("本轮停用未套用", stdout)
+        self.assertIn("https://example.com/b.txt", stdout)
+
+    def test_keeps_disable_when_ignore_protocols_only_reordered(self) -> None:
+        """ignore_protocols 只是书写顺序不同、集合不变时照旧套用本轮停用。"""
+        base = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url",
+             "ignore_protocols": ["ssr", "tuic"]},
+        ])
+        ours = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url",
+             "ignore_protocols": ["ssr", "tuic"], "enabled": False},
+        ])
+        theirs = _dump([
+            {"url": "https://example.com/a.txt", "name": "a", "kind": "url"},
+            {"url": "https://example.com/b.txt", "name": "b", "kind": "url",
+             "ignore_protocols": ["tuic", "ssr"]},
+        ])
+        self.write_snapshots(base, ours, theirs)
+
+        code, stdout = self.run_tool("--write")
+
+        self.assertEqual(code, 0, stdout)
+        merged = self.merged_sources()["https://example.com/b.txt"]
+        self.assertIs(merged["enabled"], False)
+        self.assertNotIn("本轮停用未套用", stdout)
+
     def test_keeps_date_template_sources_separate(self) -> None:
         """主机模板只有大小写不同的两条源（`%Y` / `%y`）是两条源，停用不能广播给另一条。"""
         upper = {"url": "https://%Y.example.com/a.txt", "name": "upper", "kind": "url"}
@@ -410,6 +464,9 @@ class SourceLabelTests(unittest.TestCase):
         self.assertEqual(_label("alice:s3cret@example.com/sub%20file"), "***@example.com/sub%20file")
         self.assertEqual(_label("https://example.com/a@b.txt?page=2"), "https://example.com/a@b.txt?page=2")
         self.assertEqual(_label("https://example.com/%Y/a.txt"), "https://example.com/%Y/a.txt")
+        # 查询参数名先百分号解码再匹配敏感词：`?to%6Ben=` / `?%74oken=` 同样遮值
+        self.assertEqual(_label("https://example.com/a.txt?to%6Ben=abc"), "https://example.com/a.txt?to%6Ben=***")
+        self.assertEqual(_label("https://example.com/a.txt?%74oken=abc&page=2"), "https://example.com/a.txt?%74oken=***&page=2")
 
 
 if __name__ == "__main__":

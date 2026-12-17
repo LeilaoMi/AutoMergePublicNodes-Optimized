@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -56,6 +57,7 @@ from core.discovery import (
     url_rejection_reason,
 )
 from core.parser import parse_content
+from tests._page_fakes import page_commits  # noqa: E402
 from tools.discover_new_sources import (
     DiscoveryDeps,
     build_parser,
@@ -541,13 +543,14 @@ class DiscoveryLogTests(unittest.TestCase):
         merged = append_discovery_log([{"run": 1}], {"run": 2}, keep=2)
         self.assertEqual(merged, [{"run": 1}, {"run": 2}])
 
-    def test_load_tolerates_missing_and_broken_files(self):
+    def test_load_missing_is_empty_and_broken_raises(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         self.assertEqual(load_discovery_log(tmp / "missing.json"), [])
         broken = tmp / "broken.json"
         broken.write_text("{not json", encoding="utf-8")
-        self.assertEqual(load_discovery_log(broken), [])
+        with self.assertRaises(DiscoveryError):
+            load_discovery_log(broken)
 
     def test_load_accepts_legacy_list(self):
         tmp = Path(tempfile.mkdtemp())
@@ -574,7 +577,7 @@ def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
             body = payload(url) if callable(payload) else payload
             if body is None:
                 return default_status, b'{"message":"error"}'
-            return 200, json.dumps(body).encode("utf-8")
+            return 200, json.dumps(page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler
@@ -959,6 +962,9 @@ class RunDiscoveryTests(unittest.TestCase):
         def _handler(url: str) -> tuple[int, bytes]:
             called.append(url)
             if "/commits?" in url:
+                match = re.search(r"[?&]page=(\d+)", url)
+                if match is None or int(match.group(1)) != 1:
+                    return 200, b"[]"
                 return 200, json.dumps([{"sha": f"h{index}"} for index in range(5)]).encode()
             return 500, b"boom"
 

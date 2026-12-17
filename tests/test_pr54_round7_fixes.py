@@ -41,6 +41,7 @@ from core.discovery import (
     parse_sources_config,
     url_rejection_reason,
 )
+from tests._page_fakes import page_commits  # noqa: E402
 from tools import discover_new_sources as dns
 from tools.discover_new_sources import (
     DiscoveryDeps,
@@ -85,7 +86,7 @@ def _transport(routes: list[tuple[str, Any]]) -> Any:
                 body = payload(url) if callable(payload) else payload
                 if body is None:
                     return 404, b'{"message":"Not Found"}'
-                return 200, json.dumps(body).encode("utf-8")
+                return 200, json.dumps(page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler

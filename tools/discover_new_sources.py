@@ -416,7 +416,9 @@ async def _resolve_host_ips(host: str, port: int, timeout: float) -> list[str]:
             asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM),
             timeout=timeout,
         )
-    except OSError:
+    except (OSError, UnicodeError):
+        # 非法主机名（如首标签超过 63 字符）抛 UnicodeError 不是 OSError；漏掉会穿出 gather()
+        # 中止整轮，连失败报告都写成不了。解析不了就按“没解析到地址”剔除该节点。
         return []
     return [str(info[4][0]) for info in infos]
 
@@ -596,6 +598,24 @@ def atomic_write(path: Path, text: str) -> None:
     temp.replace(path)
 
 
+def _prepare_log_temp(log_path: Path, log_text: str) -> Path:
+    """把新日志写进同目录的独占临时文件，返回临时路径；写不进去抛 DiscoveryError。"""
+    temp_log: Path | None = None
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        # 每次写用独占创建的随机临时名：固定 `<log>.tmp` 会让本地并发的两个 --apply 进程
+        # 互相覆盖/移走对方的临时文件，出现「甲的配置配上乙的日志」。
+        fd, temp_name = tempfile.mkstemp(prefix=f".{log_path.name}.", suffix=".tmp", dir=log_path.parent)
+        temp_log = Path(temp_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(log_text)
+    except OSError as exc:
+        if temp_log is not None:
+            temp_log.unlink(missing_ok=True)
+        raise DiscoveryError(f"发现日志无法写入 {log_path}（{exc}），本次未改动配置") from exc
+    return temp_log
+
+
 def write_apply_outputs(
     config_path: Path,
     original_text: str,
@@ -622,12 +642,7 @@ def write_apply_outputs(
         raise DiscoveryError(
             f"{config_path} 在本轮评估期间被改动（可能有人手改了配置），本次不写入；请重跑 --apply"
         )
-    temp_log = log_path.with_name(f"{log_path.name}.tmp")
-    try:
-        temp_log.parent.mkdir(parents=True, exist_ok=True)
-        temp_log.write_text(log_text, encoding="utf-8")
-    except OSError as exc:
-        raise DiscoveryError(f"发现日志无法写入 {log_path}（{exc}），本次未改动配置") from exc
+    temp_log = _prepare_log_temp(log_path, log_text)
     try:
         atomic_write(config_path, new_text)
     except OSError:

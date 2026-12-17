@@ -28,6 +28,7 @@ from core.discovery import (
     append_source_entries,
     url_rejection_reason,
 )
+from tests._page_fakes import page_commits  # noqa: E402
 from tools.discover_new_sources import _url_repo, _verify_appended, prepare_context
 from tools.validate_config import validate_sources
 
@@ -57,7 +58,7 @@ def _transport(routes: list[tuple[str, Any]], calls: list[str] | None = None) ->
             body = payload(url) if callable(payload) else payload
             if body is None:
                 return 404, b'{"message":"Not Found"}'
-            return 200, json.dumps(body).encode("utf-8")
+            return 200, json.dumps(page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler
@@ -440,12 +441,13 @@ class A3HistoryPaginationTests(unittest.TestCase):
         self.assertTrue(history.truncated)
         self.assertEqual(calls, 1)
 
-    def test_small_limit_complete_history_needs_one_page(self) -> None:
+    def test_small_limit_complete_history_confirms_with_empty_page(self) -> None:
+        # 第一页短页不再直接当作历史结束：必须再翻一页拿到空数组才能确认完整
         payload = [{"sha": f"sha{index}"} for index in range(10)]
         history, calls = self._history(50, payload)
         self.assertEqual(len(history.shas), 10)
         self.assertFalse(history.truncated)
-        self.assertEqual(calls, 1)
+        self.assertEqual(calls, 2)
 
     def test_truncation_message_reports_the_requested_limit(self) -> None:
         work = Path(tempfile.mkdtemp())

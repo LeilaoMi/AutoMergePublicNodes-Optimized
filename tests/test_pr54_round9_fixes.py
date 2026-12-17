@@ -18,6 +18,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -139,12 +141,22 @@ class R9_4RollbackVersionTests(unittest.TestCase):
         )
         self.config.write_text(self.original, encoding="utf-8")
         self.new_text = append_source_entries(self.original, [ENTRY])
-        # 让日志替换失败：目标位置是个目录
         self.log_path = self.work / "output/source_discovery_log.json"
-        self.log_path.mkdir()
+
+    def _fail_log_replace(self) -> Any:
+        """只让最终 `temp_log.replace(log_path)` 抛 OSError，配置写入与回滚照常走。"""
+        real_replace = Path.replace
+        log_path = self.log_path
+
+        def replace(source: Path, target: Path) -> Path:
+            if Path(target) == log_path:
+                raise OSError("disk full")
+            return real_replace(source, target)
+
+        return mock.patch.object(Path, "replace", replace)
 
     def test_rolls_back_when_config_is_still_this_round_output(self) -> None:
-        with self.assertRaises(DiscoveryError) as ctx:
+        with self._fail_log_replace(), self.assertRaises(DiscoveryError) as ctx:
             write_apply_outputs(self.config, self.original, self.new_text, self.log_path, {"discovered": "2026-12-21"})
         self.assertIn("已回滚", str(ctx.exception))
         self.assertEqual(self.config.read_text(encoding="utf-8"), self.original)
@@ -161,7 +173,7 @@ class R9_4RollbackVersionTests(unittest.TestCase):
 
         dns.atomic_write = atomic_then_editor_saves
         try:
-            with self.assertRaises(DiscoveryError) as ctx:
+            with self._fail_log_replace(), self.assertRaises(DiscoveryError) as ctx:
                 write_apply_outputs(
                     self.config, self.original, self.new_text, self.log_path, {"discovered": "2026-12-21"}
                 )
@@ -171,13 +183,13 @@ class R9_4RollbackVersionTests(unittest.TestCase):
         self.assertEqual(self.config.read_text(encoding="utf-8"), edited)
 
     def test_log_path_that_cannot_be_written_leaves_config_untouched(self) -> None:
-        blocker = self.work / "output/blocked"
-        blocker.write_text("not a directory\n", encoding="utf-8")
-        with self.assertRaises(DiscoveryError) as ctx:
-            write_apply_outputs(self.config, self.original, self.new_text, blocker / "log.json", {"x": 1})
+        log_path = self.work / "output/log.json"
+        with mock.patch.object(dns.tempfile, "mkstemp", side_effect=OSError("disk full")):
+            with self.assertRaises(DiscoveryError) as ctx:
+                write_apply_outputs(self.config, self.original, self.new_text, log_path, {"x": 1})
         self.assertIn("本次未改动配置", str(ctx.exception))
         self.assertEqual(self.config.read_text(encoding="utf-8"), self.original)
-        self.assertFalse((blocker / "log.json").exists())
+        self.assertFalse(log_path.exists())
 
 
 class R9_5ExpectedFailureReportsTests(unittest.TestCase):
@@ -224,10 +236,12 @@ class R9_6UserinfoIdentityTests(unittest.TestCase):
         first = "https://alice:secret@Example.com:443/sub.txt"
         second = "https://alice:secret@example.com/sub.txt"
         self.assertEqual(_url_identity(first), _url_identity(second))
-        self.assertEqual(
-            _validate(f"sources:\n- url: {first}\n  name: a\n  kind: url\n- url: {second}\n  name: b\n  kind: url\n"),
-            ["源 URL 重复：https://alice:secret@example.com/sub.txt"],
+        errors = _validate(
+            f"sources:\n- url: {first}\n  name: a\n  kind: url\n- url: {second}\n  name: b\n  kind: url\n"
         )
+        self.assertEqual(errors, ["源 URL 重复：sources[2]"])
+        self.assertNotIn("alice", errors[0])
+        self.assertNotIn("secret", errors[0])
 
 
 class R9_7DateTemplateIdentityTests(unittest.TestCase):

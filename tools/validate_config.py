@@ -90,7 +90,8 @@ def validate_sources(path: str) -> list[str]:
             _add(errors, f"{label}.kind 不支持：{kind}")
         identity = _url_identity(url) if url else ""
         if identity and identity in seen_urls:
-            _add(errors, f"源 URL 重复：{url}")
+            # 只报位置不输出 URL：查重键保留 userinfo，完整 URL 会把账号密码带进公开日志
+            _add(errors, f"源 URL 重复：{label}")
         seen_urls.add(identity)
         if name:
             if name in seen_names:
