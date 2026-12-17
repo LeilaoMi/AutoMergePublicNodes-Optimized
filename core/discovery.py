@@ -73,6 +73,10 @@ class DiscoveryError(RuntimeError):
     """发现了无法继续的现场（缺池子快照、GitHub 全局限流等）。"""
 
 
+class FileContentError(DiscoveryError):
+    """文件取到了但内容无法确认完整（空内容、编码异常、base64 或 UTF-8 解码失败）。"""
+
+
 @dataclass(frozen=True)
 class DiscoveryPolicy:
     min_stars: int = 3
@@ -452,45 +456,77 @@ def build_source_entry(source: AcceptedSource, discovered: date) -> dict[str, An
 _SOURCES_KEY_RE = re.compile(r"^(?P<indent>[ \t]*)sources[ \t]*:(?P<rest>.*)$")
 
 
-def _render_source_items(entries: Sequence[Mapping[str, Any]], indent: str) -> list[str]:
+def _split_yaml_comment(text: str) -> tuple[str, str]:
+    """把 `值 # 注释` 拆成 (值, 注释)；引号里的 `#` 不算注释，行尾空白留在值里。"""
+    quote = ""
+    for index, char in enumerate(text):
+        if quote:
+            if char == quote:
+                quote = ""
+            continue
+        if char in "\"'":
+            quote = char
+        elif char == "#" and (index == 0 or text[index - 1] in " \t"):
+            return text[:index], text[index:]
+    return text, ""
+
+
+def _indent_of(line: str) -> str:
+    return line[: len(line) - len(line.lstrip(" \t"))]
+
+
+def _render_source_items(
+    entries: Sequence[Mapping[str, Any]], item_indent: str, continuation_indent: str
+) -> list[str]:
     lines: list[str] = []
     for entry in entries:
-        lines.append(f"{indent}- url: {entry['url']}\n")
-        lines.append(f"{indent}  name: {entry['name']}\n")
-        lines.append(f"{indent}  kind: {entry.get('kind', 'url')}\n")
+        lines.append(f"{item_indent}- url: {entry['url']}\n")
+        lines.append(f"{continuation_indent}name: {entry['name']}\n")
+        lines.append(f"{continuation_indent}kind: {entry.get('kind', 'url')}\n")
         if entry.get("discovered"):
-            lines.append(f"{indent}  discovered: {entry['discovered']}\n")
+            lines.append(f"{continuation_indent}discovered: {entry['discovered']}\n")
     return lines
 
 
-def _sources_block_end(lines: list[str], key_index: int) -> tuple[str, int]:
-    """返回 (列表项缩进, 最后一个列表项的行号)。空块返回 (None, key_index) 语义的兜底。"""
+def _sources_block_layout(lines: list[str], key_index: int) -> tuple[str, str, int] | None:
+    """探测 `sources:` 块的条目缩进、续行缩进与插入行号。
+
+    注释与空行不参与 YAML 结构，既不打断块也不当插入点：新条目始终紧跟在最后一个
+    条目的最后一行之后，块尾注释（多半属于下一个键）留在原位。
+    块里还没有条目时返回 None，调用方据此按键缩进自己定。
+    """
     item_indent: str | None = None
-    last_item = key_index
+    continuation_indent: str | None = None
+    insert_at = key_index + 1
     for index in range(key_index + 1, len(lines)):
         stripped = lines[index].strip()
-        if not stripped:
+        if not stripped or stripped.startswith("#"):
             continue
-        indent = lines[index][: len(lines[index]) - len(lines[index].lstrip(" \t"))]
+        indent = _indent_of(lines[index])
         if item_indent is None:
             if not stripped.startswith("-"):
                 break
             item_indent = indent
-            last_item = index
+            insert_at = index + 1
             continue
-        if stripped.startswith("-") and indent == item_indent:
-            last_item = index
-        elif len(indent) > len(item_indent):
-            last_item = index  # 条目的续行
+        if len(indent) > len(item_indent) and indent.startswith(item_indent):
+            if continuation_indent is None:
+                continuation_indent = indent  # 沿用既有条目的续行缩进
+            insert_at = index + 1
+        elif indent == item_indent and stripped.startswith("-"):
+            insert_at = index + 1
         else:
             break
-    return item_indent if item_indent is not None else "", last_item
+    if item_indent is None:
+        return None
+    return item_indent, continuation_indent or f"{item_indent}  ", insert_at
 
 
 def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]) -> str:
-    """把新条目插到 sources 列表末尾，沿用现有缩进；已有文本逐字节保留。
+    """把新条目插到 sources 列表末尾，沿用现有缩进与注释；已有文本逐字节保留。
 
-    兼容零缩进（本仓库现有写法）、两空格缩进和 `sources: []` 空列表三种形态。
+    兼容零缩进（本仓库现有写法）、两空格缩进、块内注释、`sources: # 注释`、
+    带行尾注释的 `sources: []`。非空流式列表（`sources: [...]`）无法安全追加，直接报错。
     """
     if not entries:
         return config_text
@@ -502,22 +538,31 @@ def append_source_entries(config_text: str, entries: Sequence[Mapping[str, Any]]
     if key_match is None:
         raise DiscoveryError("sources 行无法解析，无法追加")
     key_indent = key_match.group("indent")
-    rest = key_match.group("rest").strip()
+    rest_raw = key_match.group("rest")
+    value_part, comment_part = _split_yaml_comment(rest_raw)
+    value = value_part.strip()
 
-    if rest == "[]":
-        indent = key_indent + "  "
-        replacement = [f"{key_indent}sources:\n", *_render_source_items(entries, indent)]
+    if value == "[]":
+        # 展开成块列表：保留行尾注释，缩进比键多一级
+        remainder = (value_part.replace("[]", "", 1) + comment_part).rstrip()
+        indent = f"{key_indent}  "
+        replacement = [
+            f"{key_indent}sources:{remainder}\n",
+            *_render_source_items(entries, indent, f"{indent}  "),
+        ]
         return "".join([*lines[:key_index], *replacement, *lines[key_index + 1:]])
-    if rest:
-        raise DiscoveryError("sources 不是块列表，无法安全追加")
+    if value:
+        raise DiscoveryError(f"sources 不是块列表（{value}），无法安全追加")
 
-    item_indent, last_item = _sources_block_end(lines, key_index)
-    if not item_indent and last_item == key_index:
-        item_indent = key_indent + "  "  # sources: 后面还没有任何条目
-    if not lines[last_item].endswith("\n"):
-        lines[last_item] += "\n"
-    new_items = _render_source_items(entries, item_indent)
-    return "".join([*lines[: last_item + 1], *new_items, *lines[last_item + 1:]])
+    layout = _sources_block_layout(lines, key_index)
+    if layout is None:
+        item_indent, continuation_indent, insert_at = f"{key_indent}  ", f"{key_indent}    ", key_index + 1
+    else:
+        item_indent, continuation_indent, insert_at = layout
+    if not lines[insert_at - 1].endswith("\n"):
+        lines[insert_at - 1] += "\n"
+    new_items = _render_source_items(entries, item_indent, continuation_indent)
+    return "".join([*lines[:insert_at], *new_items, *lines[insert_at:]])
 
 
 def sources_list_is_valid(config_text: str) -> bool:
@@ -631,7 +676,7 @@ def dump_discovery_log(records: Sequence[Mapping[str, Any]]) -> str:
 Transport = Callable[[str], tuple[int, bytes]]
 
 
-MAX_COMMIT_PAGES = 10
+HISTORY_COMMITS_PER_PAGE = 100  # GitHub commits API 的单页上限
 
 
 @dataclass(frozen=True)
@@ -725,31 +770,37 @@ class GitHubClient:
     def list_file_commits(self, full_name: str, path: str, limit: int = 300) -> CommitHistory:
         """列出改动过某个文件的提交（新→旧），用于重建历史 URL 黑名单。
 
-        只有确认读到最后一页才算完整；limit 非法或页数用满时一律标 truncated，
+        页数由 `limit` 推导：多拉一条才能确认“历史是不是真结束了”，所以
+        `ceil((limit + 1) / per_page)` 页就是上限，不再有额外的固定页数封顶——
+        否则 `--history-commits` 调大到 1000 以上也拉不到东西，而报错却让用户继续调大。
+        只有确认读到最后一页才算完整；limit 非法或页数用尽时一律标 truncated，
         调用方据此放弃本轮，避免用不完整的黑名单。
         """
         if limit <= 0:
             return CommitHistory(shas=[], truncated=True)
-        per_page = min(limit + 1, 100)
+        per_page = min(limit + 1, HISTORY_COMMITS_PER_PAGE)
+        max_pages = (limit + 1 + per_page - 1) // per_page
         shas: list[str] = []
-        page = 1
-        while page <= MAX_COMMIT_PAGES:
+        for page in range(1, max_pages + 1):
             params = urlencode({"path": path, "per_page": per_page, "page": page})
             payload = self._get_json(f"/repos/{full_name}/commits?{params}")
             if not isinstance(payload, list) or not payload:
-                return CommitHistory(shas=shas, truncated=False)
+                return CommitHistory(shas=shas[:limit], truncated=False)
             for item in payload:
                 if isinstance(item, dict) and isinstance(item.get("sha"), str):
                     shas.append(item["sha"])
-            if len(shas) > limit:
-                return CommitHistory(shas=shas[:limit], truncated=True)
             if len(payload) < per_page:
-                return CommitHistory(shas=shas, truncated=False)
-            page += 1
-        return CommitHistory(shas=shas[:limit], truncated=True)
+                return CommitHistory(shas=shas[:limit], truncated=False)
+        return CommitHistory(shas=shas[:limit], truncated=len(shas) > limit)
 
     def file_text(self, full_name: str, path: str, ref: str) -> str | None:
-        """取某个提交里的文件；该提交里文件不存在（404）返回 None 且不计错误，其余失败计入 errors。"""
+        """取某个提交里的文件文本。
+
+        该提交里文件不存在（404）返回 None 且不计错误：这是“这个版本没有内容”的真实语义。
+        其余拿不到内容的异常（响应不是对象、编码不是 base64、内容为空、base64 或 UTF-8
+        解码失败）一律抛 :class:`FileContentError` 中止本轮，绝不把“没读到”当成“没有记录”，
+        否则被移除的源会因为历史版本读不出来而被重新启用。
+        """
         payload, error = self._get_json_or_error(
             f"/repos/{full_name}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}"
         )
@@ -758,14 +809,18 @@ class GitHubClient:
                 self.errors.append(error)
             return None
         if not isinstance(payload, dict):
-            self.errors.append(f"unexpected-payload:{path}")
-            return None
+            raise FileContentError(f"{path}@{ref} 的响应不是对象")
+        if payload.get("encoding") != "base64":
+            raise FileContentError(f"{path}@{ref} 的编码不是 base64（{payload.get('encoding')!r}）")
         content = payload.get("content")
-        if payload.get("encoding") != "base64" or not isinstance(content, str):
-            self.errors.append(f"unexpected-encoding:{path}")
-            return None
+        if not isinstance(content, str) or not content.strip():
+            raise FileContentError(f"{path}@{ref} 的内容为空")
         try:
-            return base64.b64decode(content).decode("utf-8", errors="replace")
-        except (ValueError, TypeError):
-            self.errors.append(f"bad-base64:{path}")
-            return None
+            # GitHub 每 60 字符插一个换行，严格模式必须先去掉空白
+            raw = base64.b64decode("".join(content.split()), validate=True)
+        except (ValueError, TypeError) as exc:
+            raise FileContentError(f"{path}@{ref} 的 base64 无法解码：{exc}") from exc
+        try:
+            return raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise FileContentError(f"{path}@{ref} 不是合法 UTF-8：{exc}") from exc

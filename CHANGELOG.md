@@ -12,6 +12,11 @@
 - 池子按行切片解析，不受 `parse_content()` 的 10MB 截断影响，避免把池子尾部已有节点误当净新增。
 - 新增来源带 `discovered: YYYY-MM-DD` 标记，发现记录写入 `output/source_discovery_log.json`（保留最近 30 次）；写盘前必须通过 `tools/validate_config.py`，失败则整轮放弃，不弄脏默认分支。
 - `core/fetcher.py` 新增 `fetch_text_validated()`：复用现有 SSRF 解析与逐跳重定向校验的单 URL 抓取入口。
+- 追加新源现在能容忍 `sources:` 块里的注释：块内注释、`sources: # 注释`、`sources: []  # 注释` 都会先探测既有条目缩进再插入，追加后的配置仍是合法 YAML 且缩进一致（此前只加一行注释就会让周任务永久失败）。
+- 历史版本内容改为严格解码：base64 与 UTF-8 都用严格模式，内容为空或解不开直接报错中止本轮，不再把坏字节静默当成"这个版本没记录"而让已移除的源重新入库；README 读不完整只跳过该仓库。
+- 历史分页不再硬编码 10 页：页数由 `--history-commits` 推导，截断提示与实际拉取行为一致（此前调到 1000 以上也拉不到东西）。
+- 主机归一化统一到 `_url_repo()`（尾点、大小写），`cdn.jsdelivr.net./gh/owner/repo@…` 这种能过白名单的直链不再按 `gh/owner` 做信誉检查。
+- `discover-sources.yml` 在 rebase 之后、推送之前新增 `tools/check_active_sources.py` 复核活跃源数量未超过 120，超限则中止本轮（并发维护者的新增可能让结果越界）。
 - 新增 110 条单测覆盖全部门槛与边界（假 transport / 假抓取 / 假测试器，不联网）。
 
 ## 2026-11-04 Clash REALITY 开启 ML-KEM

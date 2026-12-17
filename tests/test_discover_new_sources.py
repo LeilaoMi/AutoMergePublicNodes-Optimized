@@ -659,8 +659,10 @@ class GitHubClientTests(unittest.TestCase):
         self.assertEqual(client.file_text("owner/repo", "config/sources.yaml", "sha"), "sources: []\n")
 
     def test_file_text_rejects_non_base64(self):
+        # 第六轮 A2：编码不是 base64 时不再静默返回 None（会被当成"这个版本没记录"）
         client = GitHubClient(transport=_transport([("/contents/", {"encoding": "none"})]))
-        self.assertIsNone(client.file_text("owner/repo", "config/sources.yaml", "sha"))
+        with self.assertRaises(DiscoveryError):
+            client.file_text("owner/repo", "config/sources.yaml", "sha")
 
     def test_file_text_absent_in_commit_is_not_an_error(self):
         client = GitHubClient(transport=lambda url: (404, b'{"message":"Not Found"}'))

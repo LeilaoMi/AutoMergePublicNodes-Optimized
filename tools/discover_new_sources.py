@@ -33,6 +33,7 @@ from core.discovery import (
     AcceptedSource,
     DiscoveryError,
     DiscoveryPolicy,
+    FileContentError,
     GitHubClient,
     RepoInfo,
     append_discovery_log,
@@ -263,12 +264,17 @@ def _url_leaf(url: str) -> str:
 
 
 def _url_repo(url: str) -> str | None:
-    """从白名单直链里取出 `owner/repo`；gist 与 jsDelivr 的非 gh 命名空间返回 None。"""
+    """从白名单直链里取出 `owner/repo`；gist 与 jsDelivr 的非 gh 命名空间返回 None。
+
+    主机归一化与 `url_rejection_reason` / `normalize_source_url` 保持一致（转小写、
+    去掉尾点），否则 `cdn.jsdelivr.net./gh/owner/repo@main/sub.txt` 这种能过白名单的
+    直链会把 `gh/owner` 当成仓库去做信誉检查。
+    """
     try:
         parts = urlsplit(url)
     except ValueError:
         return None
-    host = (parts.hostname or "").lower()
+    host = (parts.hostname or "").lower().rstrip(".")
     segments = [segment for segment in parts.path.split("/") if segment]
     if host == "gist.githubusercontent.com":
         return None  # gist 没有仓库元数据可查
@@ -309,7 +315,13 @@ def _repo_candidates(
             candidates.append(Candidate(url=url, repo=repo.full_name, path=path, origin="tree"))
         return candidates
 
-    readme = client.file_text(repo.full_name, "README.md", repo.default_branch)
+    try:
+        readme = client.file_text(repo.full_name, "README.md", repo.default_branch)
+    except FileContentError:
+        # README 只是没有可抓文件时的兜底来源：它读不完整就跳过这个仓库；
+        # 历史黑名单那侧仍然 fail-closed（少读一条就可能把死源捡回来）
+        stats["readme-unreadable"] += 1
+        return candidates
     if not readme:
         return candidates
     for url in extract_whitelisted_urls(readme, policy.max_files_per_repo):
