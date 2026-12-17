@@ -305,6 +305,8 @@ def _repo_candidates(
     paths = rank_candidate_paths(client.list_tree(repo.full_name, repo.default_branch))
     candidates: list[Candidate] = []
     for path in paths:
+        if len(candidates) >= policy.max_files_per_repo:
+            break
         url = build_raw_url(repo.full_name, repo.default_branch, path)
         reason = url_rejection_reason(url)
         if reason:
@@ -318,8 +320,6 @@ def _repo_candidates(
             continue
         seen.add(key)
         candidates.append(Candidate(url=url, repo=repo.full_name, path=path, origin="tree"))
-        if len(candidates) >= policy.max_files_per_repo:
-            break
     if candidates:
         return candidates
 
