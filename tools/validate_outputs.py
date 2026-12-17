@@ -252,10 +252,10 @@ def validate_prefix(
     sing_box = str(confine_path(sing_box, must_exist=True, executable=True))
     mihomo = str(confine_path(mihomo, must_exist=True, executable=True))
     mihomo_home = str(confine_path(mihomo_home, must_exist=True))
-    json_path = out_dir / f"{safe_prefix}.json"
-    yaml_path = out_dir / f"{safe_prefix}.yaml"
-    urls_path = out_dir / f"{safe_prefix}.urls"
-    txt_path = out_dir / f"{safe_prefix}.txt"
+    json_path = confine_path(out_dir / f"{safe_prefix}.json")
+    yaml_path = confine_path(out_dir / f"{safe_prefix}.yaml")
+    urls_path = confine_path(out_dir / f"{safe_prefix}.urls")
+    txt_path = confine_path(out_dir / f"{safe_prefix}.txt")
 
     if not json_path.exists():
         errors.append(f"{prefix}: missing {json_path.name}")
