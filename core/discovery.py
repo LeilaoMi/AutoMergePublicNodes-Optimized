@@ -789,6 +789,9 @@ class GitHubClient:
             for item in payload:
                 if isinstance(item, dict) and isinstance(item.get("sha"), str):
                     shas.append(item["sha"])
+            if len(shas) > limit:
+                # 末页不足一页也要先看累计数：多出来的那一条就说明历史已经超过上限
+                return CommitHistory(shas=shas[:limit], truncated=True)
             if len(payload) < per_page:
                 return CommitHistory(shas=shas[:limit], truncated=False)
         return CommitHistory(shas=shas[:limit], truncated=len(shas) > limit)

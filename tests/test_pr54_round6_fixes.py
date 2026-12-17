@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +61,24 @@ def _transport(routes: list[tuple[str, Any]], calls: list[str] | None = None) ->
         return 404, b'{"message":"Not Found"}'
 
     return _handler
+
+
+def _paged_transport(pages: list[list[dict[str, str]]], calls: list[str] | None = None) -> Any:
+    """按 URL 里的 page=N 返回对应页，模拟 GitHub 分页。"""
+
+    def _handler(url: str) -> tuple[int, bytes]:
+        if calls is not None:
+            calls.append(url)
+        match = re.search(r"[?&]page=(\d+)", url)
+        index = int(match.group(1)) if match else 1
+        body = pages[index - 1] if 1 <= index <= len(pages) else []
+        return 200, json.dumps(body).encode("utf-8")
+
+    return _handler
+
+
+def commits(count: int) -> list[dict[str, str]]:
+    return [{"sha": f"sha{index}"} for index in range(count)]
 
 
 def _append_and_validate(config_text: str) -> tuple[str, list[str]]:
@@ -329,11 +348,15 @@ class A2StrictFileTextTests(unittest.TestCase):
             client.file_text("owner/repo", "config/sources.yaml", "sha")
 
     def test_wrapped_base64_from_github_decodes(self) -> None:
-        # GitHub contents API 每 60 字符插一个换行，严格解码必须先去掉空白
-        raw = base64.b64encode(b"sources: []\n").decode("ascii")
+        # GitHub contents API 每 60 字符插一个换行，严格解码必须先去掉空白。
+        # payload 必须编码后超过 60 字符，否则根本不会折行，测试也就测不到空白清理。
+        payload = ("sources:\n" + "".join(f"- url: https://raw.githubusercontent.com/a/b/main/x{index}.txt\n" for index in range(5)))
+        raw = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+        self.assertGreater(len(raw), 60)
         wrapped = "\n".join(raw[index:index + 60] for index in range(0, len(raw), 60))
+        self.assertIn("\n", wrapped)
         client = GitHubClient(transport=_transport([("/contents/", {"encoding": "base64", "content": wrapped})]))
-        self.assertEqual(client.file_text("owner/repo", "config/sources.yaml", "sha"), "sources: []\n")
+        self.assertEqual(client.file_text("owner/repo", "config/sources.yaml", "sha"), payload)
 
     def test_absent_file_is_not_an_error(self) -> None:
         client = GitHubClient(transport=lambda url: (404, b'{"message":"Not Found"}'))
@@ -380,6 +403,25 @@ class A3HistoryPaginationTests(unittest.TestCase):
         self.assertTrue(history.truncated)
         # per_page=100：300 条不足以判定结束，必须再拉一页才确认"超过 300"
         self.assertEqual(calls, 4)
+
+    def test_301_commits_with_short_last_page_is_truncated(self) -> None:
+        # 301 条分散在 100/100/100/1 四页：末页短不代表没超限，第 301 条必须算被截断
+        pages = [self._full_pages(), self._full_pages(), self._full_pages(), commits(1)]
+        calls: list[str] = []
+        client = GitHubClient(transport=_paged_transport(pages, calls))
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=300)
+        self.assertEqual(len(history.shas), 300)
+        self.assertTrue(history.truncated)
+        self.assertEqual(len(calls), 4)
+
+    def test_300_commits_exactly_is_complete(self) -> None:
+        # 恰好 300 条：三页满 + 第四页空 → 不能误报截断
+        pages = [self._full_pages(), self._full_pages(), self._full_pages(), []]
+        calls: list[str] = []
+        client = GitHubClient(transport=_paged_transport(pages, calls))
+        history = client.list_file_commits("owner/repo", "config/sources.yaml", limit=300)
+        self.assertEqual(len(history.shas), 300)
+        self.assertFalse(history.truncated)
 
     def test_limit_1000_is_not_capped_at_ten_pages(self) -> None:
         history, calls = self._history(1000, self._full_pages())
