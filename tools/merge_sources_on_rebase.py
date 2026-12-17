@@ -25,6 +25,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote_plus
 
 import yaml
 
@@ -104,6 +105,23 @@ def _touches_enabled(changed: Mapping[str, Any], dropped: set[str]) -> bool:
     return "enabled" in changed or "enabled" in dropped
 
 
+def _audit_config(entry: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
+    """影响死源审计结论的条目配置：抓取方式与协议过滤。
+
+    旧审计的 enabled: false 是基于本轮起点的这套配置测出来的，上游改了其中任一项，
+    旧结论就不能直接套到新目标上（例如 ignore_protocols 变更会让有节点的源变成 0 节点）。
+    协议过滤按集合比较，书写顺序不同不算变化。
+    """
+    kind = str(entry.get("kind") or "url")
+    raw_ignore = entry.get("ignore_protocols") or []
+    ignore = (
+        tuple(sorted(str(proto) for proto in raw_ignore))
+        if isinstance(raw_ignore, list)
+        else (str(raw_ignore),)
+    )
+    return kind, ignore
+
+
 def _entry_diff(base_entry: Mapping[str, Any], our_entry: Mapping[str, Any]) -> tuple[dict[str, Any], set[str]]:
     """本轮对同一条目改了哪些键，以及删掉了哪些键。"""
     changed = {key: value for key, value in our_entry.items() if base_entry.get(key, _MISSING) != value}
@@ -147,9 +165,10 @@ def build_merged(
         if ident is not None and ident in changes:
             changed, dropped = changes[ident]
             base_entry = base_index[ident]
-            if _touches_enabled(changed, dropped) and base_entry.get("kind") != entry.get("kind"):
-                # 上游换了抓取方式（如 url → dynamic）：本轮那条 enabled: false 是对旧目标测出来的，
-                # 套到新类型上会让源被跳过、下一轮审计也不会重新测它。留上游的结论，等下一轮重现判定。
+            if _touches_enabled(changed, dropped) and _audit_config(base_entry) != _audit_config(entry):
+                # 上游改了影响审计结果的配置（抓取方式或 ignore_protocols）：本轮那条 enabled: false
+                # 是对旧配置测出来的，套到新配置上会让源被跳过、下一轮审计也不会重新测它。
+                # 留上游的结论，等下一轮重新判定。
                 changed = {key: value for key, value in changed.items() if key != "enabled"}
                 dropped = dropped - {"enabled"}
                 withheld.append(ident)
@@ -248,7 +267,8 @@ def _label(identity: str) -> str:
     pairs = []
     for pair in query.split("&"):
         name, eq, value = pair.partition("=")
-        words = re.split(r"[_.-]", name.lower())
+        # 参数名先按查询串规则解码再匹配敏感词，`?to%6Ben=...` 这类编码写法同样遮值。
+        words = re.split(r"[_.-]", unquote_plus(name).lower())
         if eq and value and any(word in _SENSITIVE_QUERY_KEYWORDS for word in words):
             pairs.append(f"{name}=***")
         else:
@@ -266,7 +286,7 @@ def describe(stats: Mapping[str, Any]) -> str:
         lines.extend(f"  + {_label(url)}" for url in added)
     withheld = stats.get("withheld") or []
     if withheld:
-        lines.append(f"上游换了抓取方式，本轮停用未套用（留下一轮审计重判）：{len(withheld)} 条")
+        lines.append(f"上游改了影响审计结果的配置，本轮停用未套用（留下一轮审计重判）：{len(withheld)} 条")
         lines.extend(f"  - {_label(url)}" for url in withheld)
     return "\n".join(lines)
 

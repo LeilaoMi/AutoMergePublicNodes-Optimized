@@ -5,8 +5,9 @@ Keeps the repository homepage synchronized with the latest pipeline stats.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
+
+from core.path_safety import UnsafePathError, confine_path
 
 START_MARKER = "<!-- AUTONODES_STATS_START -->"
 END_MARKER = "<!-- AUTONODES_STATS_END -->"
@@ -118,8 +119,11 @@ def build_readme_stats_block(stats: dict[str, Any]) -> str:
 
 
 def update_readme_stats(readme_path: str, stats: dict[str, Any]) -> bool:
-    path = Path(readme_path)
-    if not path.exists():
+    try:
+        path = confine_path(readme_path)
+    except UnsafePathError:
+        return False
+    if not path.is_file():
         return False
 
     original = path.read_text(encoding="utf-8")
