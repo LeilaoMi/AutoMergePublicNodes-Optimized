@@ -170,10 +170,12 @@ class R8_3ContinuationIndentTests(unittest.TestCase):
         )
 
 
-def _paged(pages: list[Any]) -> Any:
+def _paged(pages: list[Any], calls: list[str] | None = None) -> Any:
     def handler(url: str) -> tuple[int, bytes]:
         import re
 
+        if calls is not None:
+            calls.append(url)
         match = re.search(r"[?&]page=(\d+)", url)
         index = int(match.group(1)) if match else 1
         body = pages[index - 1] if 1 <= index <= len(pages) else []
@@ -197,11 +199,15 @@ class R8_4CommitPageStructureTests(unittest.TestCase):
         self.assertTrue(client.errors)
 
     def test_empty_page_still_ends_history(self) -> None:
-        client = GitHubClient(transport=_paged([[{"sha": "only"}], []]))
+        calls: list[str] = []
+        client = GitHubClient(transport=_paged([[{"sha": "only"}], []], calls))
         history = client.list_file_commits("o/r", "config/sources.yaml", limit=300)
         self.assertFalse(history.truncated)
         self.assertEqual(history.shas, ["only"])
         self.assertEqual(client.errors, [])
+        # 第一页只有 1 条（非空短页）也必须继续翻到第 2 页确认历史结束
+        self.assertEqual(len(calls), 2)
+        self.assertIn("page=2", calls[1])
 
     def test_prepare_context_reports_history_list_error_as_such(self) -> None:
         work = Path(tempfile.mkdtemp())

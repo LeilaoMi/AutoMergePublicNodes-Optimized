@@ -45,6 +45,21 @@ def _base64_file(payload: bytes) -> dict[str, Any]:
     return {"encoding": "base64", "content": base64.b64encode(payload).decode("ascii")}
 
 
+def _page_commits(url: str, body: Any) -> Any:
+    """静态 /commits? 响应按 per_page/page 切片，模拟真实 GitHub 分页（短页后接空页）。"""
+    if not isinstance(body, list) or "/commits?" not in url:
+        return body
+    from urllib.parse import parse_qs, urlsplit
+
+    query = parse_qs(urlsplit(url).query)
+    page = int(query.get("page", ["1"])[0])
+    per_page = int(query.get("per_page", ["100"])[0])
+    if page == 1:
+        return body[:per_page]
+    # 满页视为还有下一页（继续返回同一满页），短页之后给空页模拟真实末页
+    return body[:per_page] if len(body) >= per_page else []
+
+
 def _transport(routes: list[tuple[str, Any]], calls: list[str] | None = None) -> Any:
     """按前缀匹配的假 transport；payload 可以是值或 url -> 值的函数。"""
 
@@ -57,7 +72,7 @@ def _transport(routes: list[tuple[str, Any]], calls: list[str] | None = None) ->
             body = payload(url) if callable(payload) else payload
             if body is None:
                 return 404, b'{"message":"Not Found"}'
-            return 200, json.dumps(body).encode("utf-8")
+            return 200, json.dumps(_page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler
@@ -440,12 +455,13 @@ class A3HistoryPaginationTests(unittest.TestCase):
         self.assertTrue(history.truncated)
         self.assertEqual(calls, 1)
 
-    def test_small_limit_complete_history_needs_one_page(self) -> None:
+    def test_small_limit_complete_history_confirms_with_empty_page(self) -> None:
+        # 第一页短页不再直接当作历史结束：必须再翻一页拿到空数组才能确认完整
         payload = [{"sha": f"sha{index}"} for index in range(10)]
         history, calls = self._history(50, payload)
         self.assertEqual(len(history.shas), 10)
         self.assertFalse(history.truncated)
-        self.assertEqual(calls, 1)
+        self.assertEqual(calls, 2)
 
     def test_truncation_message_reports_the_requested_limit(self) -> None:
         work = Path(tempfile.mkdtemp())

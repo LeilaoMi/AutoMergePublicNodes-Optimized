@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -541,13 +542,14 @@ class DiscoveryLogTests(unittest.TestCase):
         merged = append_discovery_log([{"run": 1}], {"run": 2}, keep=2)
         self.assertEqual(merged, [{"run": 1}, {"run": 2}])
 
-    def test_load_tolerates_missing_and_broken_files(self):
+    def test_load_missing_is_empty_and_broken_raises(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         self.assertEqual(load_discovery_log(tmp / "missing.json"), [])
         broken = tmp / "broken.json"
         broken.write_text("{not json", encoding="utf-8")
-        self.assertEqual(load_discovery_log(broken), [])
+        with self.assertRaises(DiscoveryError):
+            load_discovery_log(broken)
 
     def test_load_accepts_legacy_list(self):
         tmp = Path(tempfile.mkdtemp())
@@ -559,6 +561,21 @@ class DiscoveryLogTests(unittest.TestCase):
     def test_dump_round_trip(self):
         payload = json.loads(dump_discovery_log([{"run": 1}]))
         self.assertEqual(payload, {"runs": [{"run": 1}]})
+
+
+def _page_commits(url: str, body: Any) -> Any:
+    """静态 /commits? 响应按 per_page/page 切片，模拟真实 GitHub 分页（短页后接空页）。"""
+    if not isinstance(body, list) or "/commits?" not in url:
+        return body
+    from urllib.parse import parse_qs, urlsplit
+
+    query = parse_qs(urlsplit(url).query)
+    page = int(query.get("page", ["1"])[0])
+    per_page = int(query.get("per_page", ["100"])[0])
+    if page == 1:
+        return body[:per_page]
+    # 满页视为还有下一页（继续返回同一满页），短页之后给空页模拟真实末页
+    return body[:per_page] if len(body) >= per_page else []
 
 
 def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
@@ -574,7 +591,7 @@ def _transport(routes: list[tuple[str, Any]], default_status: int = 404) -> Any:
             body = payload(url) if callable(payload) else payload
             if body is None:
                 return default_status, b'{"message":"error"}'
-            return 200, json.dumps(body).encode("utf-8")
+            return 200, json.dumps(_page_commits(url, body)).encode("utf-8")
         return 404, b'{"message":"Not Found"}'
 
     return _handler
@@ -959,6 +976,9 @@ class RunDiscoveryTests(unittest.TestCase):
         def _handler(url: str) -> tuple[int, bytes]:
             called.append(url)
             if "/commits?" in url:
+                match = re.search(r"[?&]page=(\d+)", url)
+                if match is None or int(match.group(1)) != 1:
+                    return 200, b"[]"
                 return 200, json.dumps([{"sha": f"h{index}"} for index in range(5)]).encode()
             return 500, b"boom"
 
