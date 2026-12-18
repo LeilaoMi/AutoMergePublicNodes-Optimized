@@ -218,6 +218,7 @@ python main.py --top-n 100 --test-limit 500
 检查命令：
 
 ```bash
+pip install --only-binary=':all:' "ruff==0.17.7" "basedpyright==1.40.2"  # 静态检查工具（与 CI 固定版本一致），requirements.txt 不含它们
 python -m unittest discover -s tests -v         # 全套 Python 单测
 node --test tests/test_frontend_exports.mjs     # 前端导出测试
 python -m ruff check .                          # 代码检查
