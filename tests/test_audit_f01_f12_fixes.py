@@ -735,6 +735,14 @@ class StatsAtomicWriteTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), original)
             self.assertFalse((Path(d) / "stats.json.tmp").exists())
 
+    def test_write_stats_json_accepts_output_dir_outside_cwd_and_temp(self):
+        import main as m
+
+        with tempfile.TemporaryDirectory() as d:
+            with patch("core.path_safety._allowed_roots", return_value=(Path("/nonexistent-root"),)):
+                m.write_stats_json(d, {"source_scores": {}})
+            self.assertEqual(json.loads((Path(d) / "stats.json").read_text(encoding="utf-8")), {"source_scores": {}})
+
 
 if __name__ == "__main__":
     unittest.main()

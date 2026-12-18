@@ -31,6 +31,7 @@ from core.fetcher import OVERALL_TIMEOUT_ERROR, fetch_all, load_sources
 from core.filtering import filter_ssrf, is_ssrf_target, load_filter_rules, quality_prefilter
 from core.geo import flag_for_server, geo_flag_map
 from core.parser import Node
+from core.path_safety import UnsafePathError, confine_child_file, confine_path
 from core.readme_updater import update_readme_stats
 from core.report import write_health_report
 from core.sampling import protocol_priority, sample_for_real_test_weighted
@@ -55,7 +56,12 @@ def source_identity(source) -> str:
 
 def write_stats_json(output_dir: str, stats: dict) -> None:
     """原子写入 stats.json（先写同目录临时文件再替换），中断时保留上一份完整历史。"""
-    path = Path(output_dir) / "stats.json"
+    try:
+        path = confine_path(output_dir) / "stats.json"
+    except UnsafePathError:
+        # 与 load_source_dead_counts 一致：--output-dir 允许指向工作目录/临时目录之外的可写目录，
+        # 退回只允许写入该目录的直接子文件，仍拒绝 .. 与符号链接逃逸。
+        path = confine_child_file(output_dir, "stats.json")
     tmp = path.with_name(f"{path.name}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
