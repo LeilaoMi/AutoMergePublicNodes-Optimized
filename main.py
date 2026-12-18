@@ -39,6 +39,7 @@ from core.scoring import ScoreInput, ScoringConfig, calculate_score, calculate_s
 from core.stats import (
     build_source_scores,
     get_stable_nodes,
+    load_audit_success_digests,
     load_historical_pass_rates,
     load_node_stability,
     load_source_dead_counts,
@@ -330,6 +331,11 @@ async def run(args):
     protocol_rates, source_rates = load_historical_pass_rates(args.output_dir)
     current_digests = {source_identity(s): url_digest(s.url) for s in sources}
     previous_source_dead = load_source_dead_counts(args.output_dir, current_digests)
+    # 本轮审计先于主流程运行：审计确认成功的同一 URL 应打断上一轮主流程的失败链
+    audit_success_digests = load_audit_success_digests(args.output_dir)
+    for name, digest in current_digests.items():
+        if digest in audit_success_digests:
+            previous_source_dead[name] = 0
     if len(enabled_sources) != len(sources):
         print(f"[1/6] 加载 {len(sources)} 个订阅源（启用 {len(enabled_sources)} 个）")
     else:

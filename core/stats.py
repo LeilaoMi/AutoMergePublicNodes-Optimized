@@ -18,6 +18,57 @@ def url_digest(url: str) -> str:
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
+def _read_output_json(output_dir: str, filename: str) -> dict[str, object]:
+    """读取输出目录下的 JSON 报告；越界路径回退到该目录直接子文件，失败返回空 dict。"""
+    try:
+        path = confine_path(Path(output_dir) / filename, must_exist=True)
+    except UnsafePathError:
+        try:
+            path = confine_child_file(output_dir, filename)
+        except UnsafePathError:
+            return {}
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_audit_success_digests(output_dir: str) -> set[str]:
+    """读取比 stats.json 更新的本轮审计报告中确认成功的来源 URL 摘要。
+
+    默认工作流先跑审计再跑主流程：审计成功应当打断主流程的连续失败计数，
+    避免“上一轮主流程失败 → 本轮审计成功 → 本轮主流程失败”被拼成两次连续失败。
+    仅在审计报告带 UTC 时间且确实晚于 stats.json 的 timestamp 时生效。
+    """
+    stats = _read_output_json(output_dir, "stats.json")
+    audit = _read_output_json(output_dir, "source_audit.json")
+    stats_time = str(stats.get("timestamp") or "").strip()
+    audit_time = str(audit.get("generated_at_utc") or "").strip()
+    if not stats_time or not audit_time or audit_time <= stats_time:
+        return set()
+    rows = audit.get("sources")
+    if not isinstance(rows, list):
+        return set()
+    digests: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("ok") is not True:
+            continue
+        if str(row.get("error") or "") == OVERALL_TIMEOUT_ERROR:
+            continue
+        try:
+            nodes = int(row.get("nodes", 0) or 0)
+            dead = int(row.get("consecutive_dead", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        url = str(row.get("url") or "").strip()
+        if url and nodes > 0 and dead == 0:
+            digests.add(url_digest(url))
+    return digests
+
+
 def smoothed_pass_rate(stats: dict[str, int]) -> float:
     passed = int(stats.get("pass", 0) or 0)
     failed = int(stats.get("fail", 0) or 0)

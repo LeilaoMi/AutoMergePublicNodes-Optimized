@@ -60,6 +60,14 @@ def build_cleanup_suggestions(
     prefer: list[dict[str, Any]] = []
     observe: list[dict[str, Any]] = []
 
+    stats_time = str(stats.get("timestamp") or "").strip() if isinstance(stats, dict) else ""
+    audit_time = (
+        str(source_audit.get("generated_at_utc") or "").strip()
+        if isinstance(source_audit, dict) else ""
+    )
+    # 审计报告比 stats.json 更新（如维护者只重跑了审计）：以最新审计观测为准
+    audit_is_newer = bool(stats_time and audit_time and audit_time > stats_time)
+
     names = set(scores) | set(audit)
     for name in sorted(names):
         score_data = scores.get(name, {}) if isinstance(scores.get(name, {}), dict) else {}
@@ -67,6 +75,8 @@ def build_cleanup_suggestions(
         rec = str(score_data.get("recommendation") or "observe")
         tested = int(score_data.get("tested", 0) or 0)
         score = float(score_data.get("score", 0) or 0)
+        pass_rate = score_data.get("pass_rate")
+        parsed_nodes = score_data.get("parsed_nodes", audit_data.get("nodes", 0))
         score_dead = int(score_data.get("consecutive_dead") or 0)
         audit_dead = int(audit_data.get("consecutive_dead") or 0)
         audit_url = str(audit_data.get("url") or "")
@@ -78,9 +88,19 @@ def build_cleanup_suggestions(
         )
         timed_out = False
         if not stats_evidence_applies:
+            # 旧 URL 的评分/测试数/通过率也不适用于新 URL，只保留审计行自身证据
+            tested = 0
+            score = 0.0
+            pass_rate = None
+            parsed_nodes = int(audit_data.get("nodes", 0) or 0)
             consecutive_dead = audit_dead
             rec = "observe"
             timed_out = audit_timed_out
+        elif audit_is_newer and audit_data and not audit_timed_out:
+            # 更新的是审计报告：不让旧 stats 的失败计数停用审计已确认恢复的源
+            consecutive_dead = audit_dead
+            if rec == "disable-candidate":
+                rec = "observe"
         else:
             if "consecutive_dead" in score_data:
                 # 主流程每轮在审计之后运行，它的计数是更新的观测：成功（0）或本轮失败计数
@@ -105,11 +125,14 @@ def build_cleanup_suggestions(
             "score": round(score, 3),
             "recommendation": rec,
             "tested": tested,
-            "pass_rate": score_data.get("pass_rate"),
-            "parsed_nodes": score_data.get("parsed_nodes", audit_data.get("nodes", 0)),
+            "pass_rate": pass_rate,
+            "parsed_nodes": parsed_nodes,
             "consecutive_dead": consecutive_dead,
             "reason": "",
         }
+        if stats_digest:
+            # 无审计行时用于核对当前配置 URL 并绑定停用目标
+            row["url_digest"] = stats_digest
         if timed_out:
             row["reason"] = "本轮批次总超时（保留历史计数，不建议停用）"
             observe.append(row)
@@ -214,15 +237,27 @@ def _parse_name_set(value: str) -> set[str]:
     return {item.strip() for item in value.split(",") if item.strip()}
 
 
+_DIGEST_BINDING_PREFIX = "digest:"
+
+
+def _disable_target_value(row: Mapping[str, Any]) -> str:
+    """优先用审计行 URL 绑定停用目标；没有审计行时用 stats 的 url_digest 绑定。"""
+    url = str(row.get("url") or "")
+    if url:
+        return url
+    digest = str(row.get("url_digest") or "")
+    return f"{_DIGEST_BINDING_PREFIX}{digest}" if digest else ""
+
+
 def select_disable_targets(
     rows: Iterable[Mapping[str, Any]],
     only: set[str] | None = None,
     exclude: set[str] | None = None,
 ) -> dict[str, str]:
-    """按 --only/--exclude 过滤禁用建议，返回 {name: url}，供写回时核对当前 URL。"""
+    """按 --only/--exclude 过滤禁用建议，返回 {name: url 或 digest 绑定}，供写回时核对当前 URL。"""
     names = filter_names({str(r["name"]) for r in rows if r.get("name")}, only, exclude)
     return {
-        str(r["name"]): str(r.get("url") or "")
+        str(r["name"]): _disable_target_value(r)
         for r in rows
         if r.get("name") and str(r["name"]) in names
     }
@@ -238,7 +273,14 @@ def _disable_sources_data(data: dict[str, Any], disable_targets: Mapping[str, st
             continue
         expected_url = disable_targets[name]
         # 建议生成时绑定的 URL 必须与当前配置一致：同名条目若已换过 URL，旧建议不能落盘
-        if not expected_url or entry.get("url") != expected_url:
+        if not expected_url:
+            continue
+        current_url = str(entry.get("url") or "")
+        if expected_url.startswith(_DIGEST_BINDING_PREFIX):
+            expected_digest = expected_url[len(_DIGEST_BINDING_PREFIX):]
+            if not expected_digest or url_digest(current_url) != expected_digest:
+                continue
+        elif current_url != expected_url:
             continue
         entry["enabled"] = False
         changed += 1

@@ -156,12 +156,29 @@ def pin_node_to(node: Node, ip: str) -> Node:
         if kind == "ws":
             headers = transport.get("headers")
             headers = dict(headers) if isinstance(headers, dict) else {}
-            # Clash 的 ws-opts.headers 里 Host 可能小写/列表；空列表或空白项不算显式 Host
+            # Clash 的 ws-opts.headers 里 Host 可能小写/列表；空列表或空白项不算显式 Host。
+            # 列表里的空首项会让 sing-box 的 headers.Get("Host") 返回空串，必须剔除后再保留显式值。
             host_keys = [key for key in headers if str(key).lower() == "host"]
-            has_host = any(_header_value_has_text(headers[key]) for key in host_keys)
-            if not has_host:
-                for key in host_keys:
+            has_host = False
+            for key in host_keys:
+                value = headers[key]
+                if isinstance(value, (list, tuple)):
+                    cleaned = [
+                        str(item).strip()
+                        for item in value
+                        if item is not None and str(item).strip()
+                    ]
+                    if cleaned:
+                        headers[key] = cleaned
+                        has_host = True
+                    else:
+                        del headers[key]
+                elif value is not None and str(value).strip():
+                    headers[key] = str(value).strip()
+                    has_host = True
+                else:
                     del headers[key]
+            if not has_host:
                 headers["Host"] = _format_host(node.server, node.server_port)
             transport["headers"] = headers
         elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():

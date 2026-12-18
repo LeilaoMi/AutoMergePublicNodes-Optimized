@@ -184,6 +184,8 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     # JSON 输出
     payload = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        # UTC 时间供清理工具/主流程与 stats.json 的 timestamp 比较先后
+        "generated_at_utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
         "sources_total": len(rows),
         "healthy": healthy,
         "broken": broken,

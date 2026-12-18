@@ -953,5 +953,174 @@ class StatsAtomicWriteTests(unittest.TestCase):
             self.assertEqual(json.loads((Path(d) / "stats.json").read_text(encoding="utf-8")), {"source_scores": {}})
 
 
+class Round7ReviewFixesTests(unittest.TestCase):
+    def test_pin_ws_host_list_drops_empty_leading_items(self):
+        from core.tester import pin_node_to
+
+        node = Node("vless", "ws-empty-first-host", "node.example", 443, {
+            "uuid": UUID,
+            "tls": {"enabled": True, "server_name": "node.example"},
+            "transport": {"type": "ws", "path": "/ws", "headers": {"Host": ["", "cdn.example.com"]}},
+        })
+        headers = pin_node_to(node, "93.184.216.34").raw["transport"]["headers"]
+        self.assertEqual(headers.get("Host"), ["cdn.example.com"])
+
+        node2 = Node("vless", "ws-blank-first-host", "node.example", 443, {
+            "uuid": UUID,
+            "transport": {"type": "ws", "path": "/ws", "headers": {"host": ["  ", "cdn.example.com"]}},
+        })
+        headers2 = pin_node_to(node2, "93.184.216.34").raw["transport"]["headers"]
+        self.assertEqual(headers2.get("host"), ["cdn.example.com"])
+
+    def test_cleanup_url_mismatch_clears_stale_score_fields(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"source_scores": {"same": {
+            "score": 0.1, "recommendation": "downweight", "tested": 10, "pass_rate": 0.0,
+            "parsed_nodes": 50, "consecutive_dead": 0, "url_digest": url_digest("https://old.example/sub"),
+        }}}
+        audit = {"sources": [{
+            "name": "same", "url": "https://new.example/sub", "consecutive_dead": 0,
+            "nodes": 12, "ok": True, "error": "",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual(suggestions["downweight"], [])
+        row = next(r for r in suggestions["observe"] if r["name"] == "same")
+        self.assertEqual(row["score"], 0.0)
+        self.assertEqual(row["tested"], 0)
+        self.assertIsNone(row["pass_rate"])
+        self.assertEqual(row["parsed_nodes"], 12)
+
+    def test_cleanup_stats_only_disable_binds_url_digest(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import (
+            apply_disable_suggestions,
+            build_cleanup_suggestions,
+            select_disable_targets,
+        )
+
+        dead_url = "https://dead.example/sub"
+        stats = {"source_scores": {"dead": {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "last_fetch_error": "timeout", "url_digest": url_digest(dead_url),
+        }}}
+        rows = build_cleanup_suggestions(stats, {"sources": []})["disable"]
+        self.assertEqual([r["name"] for r in rows], ["dead"])
+        targets = select_disable_targets(rows)
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": dead_url, "name": "dead", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            self.assertEqual(apply_disable_suggestions(str(src), targets), 1)
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertFalse(config["sources"][0]["enabled"])
+
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": "https://changed.example/sub", "name": "dead", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            self.assertEqual(apply_disable_suggestions(str(src), targets), 0)
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertTrue(config["sources"][0]["enabled"])
+
+    def test_cleanup_newer_audit_success_overrides_older_stats_dead_count(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same.example/sub"
+        stats = {
+            "timestamp": "2026-12-18 05:00:00",
+            "source_scores": {"same": {
+                "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+                "consecutive_dead": 2, "last_fetch_error": "timeout", "url_digest": url_digest(url),
+            }},
+        }
+        audit = {
+            "generated_at_utc": "2026-12-18 06:00:00",
+            "sources": [{
+                "name": "same", "url": url, "consecutive_dead": 0, "nodes": 12,
+                "ok": True, "error": "",
+            }],
+        }
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual(suggestions["disable"], [])
+        row = next(r for r in suggestions["observe"] if r["name"] == "same")
+        self.assertEqual(row["consecutive_dead"], 0)
+
+    def test_main_audit_success_breaks_previous_failure_chain(self):
+        import main as m
+
+        url = "https://same.example/sub"
+        source = Source(url=url, name="same")
+        failing = FetchResult(source=source, success=False, error="timeout")
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [failing]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "timestamp": "2026-12-18 05:00:00",
+                "source_scores": {"same": {
+                    "consecutive_dead": 1, "url_digest": m.url_digest(url),
+                }},
+            }), encoding="utf-8")
+            (Path(d) / "source_audit.json").write_text(json.dumps({
+                "generated_at_utc": "2026-12-18 06:00:00",
+                "sources": [{
+                    "name": "same", "url": url, "consecutive_dead": 0, "nodes": 12,
+                    "ok": True, "error": "",
+                }],
+            }), encoding="utf-8")
+            args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        entry = stats["source_scores"]["same"]
+        self.assertEqual(entry["consecutive_dead"], 1)
+        self.assertEqual(entry["recommendation"], "observe")
+
+    def test_audit_payload_records_utc_generated_at(self):
+        from tools.audit_sources import audit
+
+        async def ok_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=s, success=True, nodes=[]) for s in sources]
+
+        with tempfile.TemporaryDirectory() as d:
+            sources_path = Path(d) / "sources.yaml"
+            sources_path.write_text(yaml.safe_dump(
+                {"sources": [{"url": "https://ok.example/sub", "name": "ok", "kind": "url", "enabled": True}]},
+                sort_keys=False,
+            ), encoding="utf-8")
+            output = Path(d) / "source_audit.json"
+            with patch("tools.audit_sources.fetch_all", ok_all):
+                asyncio.run(audit(str(sources_path), str(output)))
+            payload = json.loads(output.read_text(encoding="utf-8"))
+        self.assertRegex(payload["generated_at_utc"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+
+    def test_unique_tag_shares_suffix_progress_for_shared_clamped_prefix(self):
+        from core.generator import _unique_clamped_tag
+
+        used: set[str] = set()
+        next_seq: dict[str, int] = {}
+        prefix46 = "x" * 46
+        name_a = prefix46 + "AA"
+        name_b = prefix46 + "BB"
+        _unique_clamped_tag(name_a, used, next_seq)
+        _unique_clamped_tag(name_b, used, next_seq)
+        tag_a2 = _unique_clamped_tag(name_a, used, next_seq)
+        tag_b2 = _unique_clamped_tag(name_b, used, next_seq)
+        self.assertEqual(len(next_seq), 1)
+        self.assertTrue(tag_a2.endswith("#1"))
+        self.assertTrue(tag_b2.endswith("#2"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -126,14 +126,21 @@ def _unique_clamped_tag(tag: str, used: set[str], next_seq: dict[str, int]) -> s
     base = _clamp_tag(tag)
     candidate = base
     if candidate in used:
-        seq = next_seq.get(base, 1)
+        seq = 1
         while True:
             suffix = f"#{seq}"
-            candidate = f"{base[:MAX_TAG_LENGTH - len(suffix)]}{suffix}"
+            prefix = base[:MAX_TAG_LENGTH - len(suffix)]
+            # 不同 base 截短后可能生成同一候选名：按候选前缀共享分配进度，避免各自从 1 重扫
+            ns_key = f"{len(prefix)}:{prefix}"
+            shared = next_seq.get(ns_key, 1)
+            if shared > seq:
+                seq = shared
+                continue
+            candidate = f"{prefix}{suffix}"
             seq += 1
+            next_seq[ns_key] = seq
             if candidate not in used:
                 break
-        next_seq[base] = seq
     used.add(candidate)
     return candidate
 
