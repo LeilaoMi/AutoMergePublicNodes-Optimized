@@ -65,7 +65,9 @@ def validate_sources(path: str) -> list[str]:
         elif isinstance(entry, dict):
             raw_url = str(entry.get("url", ""))
             url = raw_url.strip()
-            name = str(entry.get("name", "")).strip()
+            raw_name = entry.get("name", "")
+            # 与 main.source_identity 的空值规则一致：name: null / 缺省 / 空白都算无名来源
+            name = "" if raw_name is None else str(raw_name).strip()
             kind = str(entry.get("kind", "url")).strip()
             if "enabled" in entry and not isinstance(entry.get("enabled"), bool):
                 _add(errors, f"{label}.enabled 必须是布尔值")

@@ -159,6 +159,15 @@ def is_ssrf_target(server: str) -> bool:
     return False
 
 
+def same_ip(a: str, b: str) -> bool:
+    """按 IP 地址值比较：等价的 IPv6 写法（展开/压缩）视为同一地址；非 IP 字面量按字符串比较。"""
+    left, right = a.strip(), b.strip()
+    try:
+        return ipaddress.ip_address(left) == ipaddress.ip_address(right)
+    except ValueError:
+        return left == right
+
+
 def filter_ssrf(nodes: list[Node]) -> tuple[list[Node], int]:
     """无条件拦截指向私有/元数据地址的节点。返回 (安全节点, 拦截数)。"""
     safe: list[Node] = []

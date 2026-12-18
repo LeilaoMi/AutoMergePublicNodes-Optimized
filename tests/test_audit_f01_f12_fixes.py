@@ -1536,5 +1536,92 @@ class Round9ReviewFixesTests(unittest.TestCase):
         self.assertEqual(stats["nodes_plaintext_dropped"], 1)
 
 
+class Round10ReviewFixesTests(unittest.TestCase):
+    def test_global_reserved_tag_renamed(self):
+        nodes = [Node("vless", "GLOBAL", "93.184.216.34", 443, {"uuid": UUID}),
+                 Node("vless", "oknode", "93.184.216.35", 443, {"uuid": UUID})]
+        tags = [n.tag for n in _prepare_nodes(nodes)]
+        self.assertNotIn("GLOBAL", tags)
+        self.assertEqual(len(tags), len(set(tags)))
+
+    def test_same_ip_equivalent_ipv6_literals(self):
+        from core.filtering import same_ip
+
+        self.assertTrue(same_ip("2001:4860:4860:0:0:0:0:8888", "2001:4860:4860::8888"))
+        self.assertTrue(same_ip("93.184.216.34", "93.184.216.34"))
+        self.assertFalse(same_ip("node.example", "93.184.216.34"))
+
+    def test_plain_grpc_ipv6_literal_not_rejected(self):
+        from core.tester import SingBoxTester
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000002@[2001:4860:4860:0:0:0:0:8888]:8080"
+            "?encryption=none&type=grpc&serviceName=svc#v6-grpc-plain"
+        )[0]
+        captured: list[Node] = []
+
+        def fake_build(candidate, port):
+            captured.append(candidate)
+            return None
+
+        tester = SingBoxTester(sb_path=__file__,
+                               verified_ips={node.fingerprint(): "2001:4860:4860::8888"})
+        with patch("core.tester.build_singbox_config", fake_build):
+            res = asyncio.run(tester.test_one(node))
+        self.assertEqual(len(captured), 1)
+        self.assertNotEqual(res.error, "ssrf:unpinned-no-tls-grpc")
+
+    def test_discover_keeps_expanded_ipv6_literal(self):
+        from tools.discover_new_sources import _verify_public_nodes
+
+        node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000003@[2001:4860:4860:0:0:0:0:8888]:443"
+            "?encryption=none&type=grpc&serviceName=svc#v6-disc"
+        )[0]
+
+        async def resolver(host, port, timeout):
+            return ["2001:4860:4860::8888"]
+
+        verified, dropped = asyncio.run(_verify_public_nodes([node], 10, resolver=resolver))
+        self.assertEqual(len(verified), 1)
+        self.assertEqual(dropped, 0)
+
+    def test_cleanup_unnamed_audit_success_clears_disable(self):
+        from core.stats import derived_source_identity, url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://unnamed-recovered.example/sub"
+        key = derived_source_identity(url)
+        stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {key: {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "last_observed_at": "2020-01-01 05:00:00",
+            "url_digest": url_digest(url),
+        }}}
+        for audit_name in (None, ""):
+            audit = {"generated_at_utc": "2020-01-01 06:30:00", "sources": [{
+                "name": audit_name, "url": url, "ok": True, "nodes": 15,
+                "consecutive_dead": 0, "error": "",
+            }]}
+            suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+            self.assertEqual(suggestions["disable"], [])
+            row = next(r for r in suggestions["observe"] if r["name"] == key)
+            self.assertEqual(row["consecutive_dead"], 0)
+
+    def test_validate_config_null_name_counts_as_unnamed(self):
+        from core.stats import derived_source_identity
+        from tools.validate_config import validate_sources
+
+        url_a = "https://a-null-name.example/sub"
+        url_b = "https://b-derived-name.example/sub"
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "sources.yaml"
+            cfg.write_text(yaml.safe_dump({"sources": [
+                {"url": url_a, "name": None, "kind": "url", "enabled": True},
+                {"url": url_b, "name": derived_source_identity(url_a), "kind": "url", "enabled": True},
+            ]}, sort_keys=False), encoding="utf-8")
+            errs = validate_sources(str(cfg))
+        self.assertTrue(any("冲突" in e for e in errs))
+
+
 if __name__ == "__main__":
     unittest.main()

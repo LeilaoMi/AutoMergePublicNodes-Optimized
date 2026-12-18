@@ -38,10 +38,22 @@ def _md_table(headers: Iterable[str], rows: Iterable[Iterable[Any]]) -> list[str
 
 
 def _audit_by_name(source_audit: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """按来源标识索引审计行；无名行（name 缺失/空）用与 stats 相同的派生标识关联。"""
     rows = source_audit.get("sources", []) if isinstance(source_audit, dict) else []
     if not isinstance(rows, list):
         return {}
-    return {str(r.get("name")): r for r in rows if isinstance(r, dict) and r.get("name")}
+    indexed: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = row.get("name")
+        if name:
+            indexed[str(name)] = row
+            continue
+        url = str(row.get("url") or "").strip()
+        if url:
+            indexed[derived_source_identity(url)] = row
+    return indexed
 
 
 def _audit_evidence_is_newer(audit_time: str, score_data: Mapping[str, Any], score_dead: int) -> bool:

@@ -147,9 +147,10 @@ def _unique_clamped_tag(tag: str, used: set[str], next_seq: dict[str, int]) -> s
 
 # sing-box 内建 outbound tag 为小写 direct/proxy；Mihomo 另注册这组大写内建 proxy 名，
 # 同名节点会让 mihomo -t 报 duplicate name 并拒绝整份 YAML。
+# GLOBAL 虽不报错，但 Mihomo 加载时用内建 selector 覆盖同名节点，实际节点不可达。
 _BASE_RESERVED_TAGS: frozenset[str] = frozenset({
     "direct", "proxy",
-    "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE",
+    "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE", "GLOBAL",
     "♻️ Auto", "🚀 Proxy", "其他", *_REGION_NAMES.values(),
 })
 

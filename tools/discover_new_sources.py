@@ -61,7 +61,7 @@ from core.discovery import (
     url_rejection_reason,
 )
 from core.fetcher import fetch_text_validated
-from core.filtering import is_ssrf_target
+from core.filtering import is_ssrf_target, same_ip
 from core.parser import Node, parse_content
 from core.tester import SingBoxTester, TestResult, pin_node_to
 from tools.validate_config import validate_sources
@@ -449,11 +449,11 @@ async def _verify_public_nodes(
         if ip is None:
             dropped += 1
             continue
-        if ip == node.server:
+        if same_ip(ip, node.server):
             verified.append(node)
             continue
         pinned = pin_node_to(node, ip)
-        if pinned.server != ip:
+        if not same_ip(pinned.server, ip):
             # 无 TLS gRPC 无法在保留原域名的同时钉拨号地址，交还给 sing-box 只会按域名重解析
             dropped += 1
             continue
