@@ -18,6 +18,11 @@ def url_digest(url: str) -> str:
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
+def derived_source_identity(url: str) -> str:
+    """无名来源的派生标识。它与用户配置的名称共用 stats 键空间，配置校验必须拒绝同名冲突。"""
+    return "url:" + url_digest(url)
+
+
 def _read_output_json(output_dir: str, filename: str) -> dict[str, object]:
     """读取输出目录下的 JSON 报告；越界路径回退到该目录直接子文件，失败返回空 dict。"""
     try:
@@ -81,6 +86,7 @@ def build_source_scores(
     source_dead_counts: dict[str, int] | None = None,
     source_digests: dict[str, str] | None = None,
     source_fetch_errors: dict[str, str] | None = None,
+    source_observed_at: dict[str, str] | None = None,
 ) -> dict[str, dict[str, object]]:
     """Build stable source quality scores for reporting and weighted sampling.
 
@@ -89,6 +95,8 @@ def build_source_scores(
 
     source_digests 记录每个来源当前 URL 的摘要（跨轮继承失败计数前核对身份），
     source_fetch_errors 记录本轮抓取错误（批次总超时不算源自身失败证据）。
+    source_observed_at 记录每个来源最近一次决定性主流程观测的 UTC 时间；批次总超时
+    沿用上一份观测时间，供审计/清理工具判断证据先后。
     """
     source_dead_counts = source_dead_counts or {}
     names = set(source_nodes) | set(source_pass_rate) | set(source_dead_counts)
@@ -133,6 +141,8 @@ def build_source_scores(
             entry["url_digest"] = source_digests.get(name, "")
         if source_fetch_errors is not None:
             entry["last_fetch_error"] = source_fetch_errors.get(name, "")
+        if source_observed_at is not None:
+            entry["last_observed_at"] = str(source_observed_at.get(name, "") or "")
         scores[name] = entry
     return scores
 
@@ -165,34 +175,16 @@ def load_historical_pass_rates(output_dir: str) -> tuple[dict[str, float], dict[
     return protocol_rates, source_rates
 
 
-def load_source_dead_counts(
+def _load_matching_source_scores(
     output_dir: str,
     current_digests: dict[str, str] | None = None,
-) -> dict[str, int]:
-    """读取上一轮 stats.json 中各来源的连续死亡次数，供本轮 +1 继承。
-
-    传入 current_digests（来源身份 -> 当前 URL 摘要）时，仅继承 URL 身份与当前来源
-    一致的历史计数：同名但已换 URL 的来源或缺少身份信息的旧历史都从头计数。
-    """
-    try:
-        stats_path = confine_path(Path(output_dir) / "stats.json", must_exist=True)
-    except UnsafePathError:
-        # --output-dir 可以指向工作目录/临时目录之外的可写目录（CLI 接受并正常写入）；
-        # 退回只允许读取该目录下直接的 stats.json，仍拒绝 .. 与符号链接逃逸。
-        try:
-            stats_path = confine_child_file(output_dir, "stats.json")
-        except UnsafePathError:
-            return {}
-    if not stats_path.is_file():
-        return {}
-    try:
-        stats = json.loads(stats_path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+) -> dict[str, dict[str, object]]:
+    """读取上一份 stats.json 中与当前来源 URL 摘要一致的 source_scores 条目。"""
+    stats = _read_output_json(output_dir, "stats.json")
     scores = stats.get("source_scores") if isinstance(stats, dict) else None
     if not isinstance(scores, dict):
         return {}
-    counts: dict[str, int] = {}
+    matched: dict[str, dict[str, object]] = {}
     for name, data in scores.items():
         if not isinstance(data, dict):
             continue
@@ -202,11 +194,43 @@ def load_source_dead_counts(
             if not isinstance(stored, str) or stored != current_digests[key]:
                 # 同名换过 URL 或旧历史没有身份信息：不能把另一条来源的失败计数带过来
                 continue
+        matched[key] = data
+    return matched
+
+
+def load_source_dead_counts(
+    output_dir: str,
+    current_digests: dict[str, str] | None = None,
+) -> dict[str, int]:
+    """读取上一轮 stats.json 中各来源的连续死亡次数，供本轮 +1 继承。
+
+    传入 current_digests（来源身份 -> 当前 URL 摘要）时，仅继承 URL 身份与当前来源
+    一致的历史计数：同名但已换 URL 的来源或缺少身份信息的旧历史都从头计数。
+    """
+    counts: dict[str, int] = {}
+    for key, data in _load_matching_source_scores(output_dir, current_digests).items():
+        value = data.get("consecutive_dead", 0)
         try:
-            counts[key] = int(data.get("consecutive_dead", 0) or 0)
+            counts[key] = int(value) if isinstance(value, (int, float, str)) else 0
         except (TypeError, ValueError):
             counts[key] = 0
     return counts
+
+
+def load_source_observed_at(
+    output_dir: str,
+    current_digests: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """读取上一轮 stats.json 中各来源最近一次决定性主流程观测时间（UTC）。
+
+    批次总超时保留的观测时间原样继承；同名换过 URL 的来源不继承。
+    """
+    observed: dict[str, str] = {}
+    for key, data in _load_matching_source_scores(output_dir, current_digests).items():
+        value = data.get("last_observed_at")
+        if isinstance(value, str) and value.strip():
+            observed[key] = value.strip()
+    return observed
 
 
 # ============================================================

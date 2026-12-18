@@ -1122,5 +1122,282 @@ class Round7ReviewFixesTests(unittest.TestCase):
         self.assertTrue(tag_b2.endswith("#2"))
 
 
+class Round8ReviewFixesTests(unittest.TestCase):
+    def test_cleanup_newer_stats_ignores_stale_url_mismatch_audit(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import (
+            apply_disable_suggestions,
+            build_cleanup_suggestions,
+            select_disable_targets,
+        )
+
+        url_a = "https://old.example/sub"
+        url_b = "https://new.example/sub"
+        stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {"same": {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "last_fetch_error": "timeout",
+            "url_digest": url_digest(url_b),
+        }}}
+        audit = {"generated_at_utc": "2020-01-01 05:00:00", "sources": [{
+            "name": "same", "url": url_a, "consecutive_dead": 0,
+            "nodes": 12, "ok": True, "error": "",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+        self.assertEqual([r["name"] for r in suggestions["disable"]], ["same"])
+        row = suggestions["disable"][0]
+        self.assertEqual(row["url"], "")
+        self.assertEqual(row["url_digest"], url_digest(url_b))
+        targets = select_disable_targets(suggestions["disable"])
+        self.assertEqual(targets, {"same": "digest:" + url_digest(url_b)})
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": url_b, "name": "same", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            self.assertEqual(apply_disable_suggestions(str(src), targets), 1)
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertFalse(config["sources"][0]["enabled"])
+
+    def test_cleanup_newer_audit_still_isolates_old_stats_on_url_change(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"timestamp": "2020-01-01 05:00:00", "source_scores": {"same": {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "last_fetch_error": "timeout",
+            "url_digest": url_digest("https://old.example/sub"),
+        }}}
+        audit = {"generated_at_utc": "2020-01-01 06:00:00", "sources": [{
+            "name": "same", "url": "https://new.example/sub", "consecutive_dead": 0,
+            "nodes": 12, "ok": True, "error": "",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+        self.assertEqual(suggestions["disable"], [])
+        row = next(r for r in suggestions["observe"] if r["name"] == "same")
+        self.assertEqual(row["consecutive_dead"], 0)
+        self.assertEqual(row["parsed_nodes"], 12)
+
+    def test_audit_resets_previous_chain_after_main_success(self):
+        from core.stats import url_digest
+        from tools.audit_sources import audit
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same2.example/sub"
+
+        async def fail_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=s, success=False, error="timeout") for s in sources]
+
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": url, "name": "same2", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            out = Path(d) / "source_audit.json"
+            out.write_text(json.dumps({
+                "generated_at_utc": "2020-01-01 04:00:00",
+                "sources": [{"name": "same2", "url": url, "consecutive_dead": 3,
+                             "nodes": 0, "ok": False, "error": "timeout"}],
+            }), encoding="utf-8")
+            stats = {"timestamp": "2020-01-01 05:00:00", "source_scores": {"same2": {
+                "score": 0.5, "recommendation": "prefer", "tested": 3,
+                "consecutive_dead": 0, "last_fetch_error": "",
+                "url_digest": url_digest(url), "last_observed_at": "2020-01-01 05:00:00",
+            }}}
+            (Path(d) / "stats.json").write_text(json.dumps(stats), encoding="utf-8")
+            with patch("tools.audit_sources.fetch_all", fail_all):
+                asyncio.run(audit(str(src), str(out)))
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            row = payload["sources"][0]
+            suggestions = build_cleanup_suggestions(stats, payload, disable_dead_threshold=2)
+        self.assertEqual(row["consecutive_dead"], 1)
+        self.assertEqual(suggestions["disable"], [])
+
+    def test_audit_resets_previous_chain_with_legacy_stats_timestamp(self):
+        from core.stats import url_digest
+        from tools.audit_sources import audit
+
+        url = "https://same5.example/sub"
+
+        async def fail_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=s, success=False, error="timeout") for s in sources]
+
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": url, "name": "same5", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            out = Path(d) / "source_audit.json"
+            out.write_text(json.dumps({
+                "generated_at_utc": "2020-01-01 04:00:00",
+                "sources": [{"name": "same5", "url": url, "consecutive_dead": 3,
+                             "nodes": 0, "ok": False, "error": "timeout"}],
+            }), encoding="utf-8")
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "timestamp": "2020-01-01 05:00:00",
+                "source_scores": {"same5": {
+                    "consecutive_dead": 0, "last_fetch_error": "", "url_digest": url_digest(url),
+                }},
+            }), encoding="utf-8")
+            with patch("tools.audit_sources.fetch_all", fail_all):
+                asyncio.run(audit(str(src), str(out)))
+            payload = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(payload["sources"][0]["consecutive_dead"], 1)
+
+    def test_cleanup_timeout_keeps_main_success_zero_over_old_audit(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same4.example/sub"
+        for observed in ("", "2020-01-01 05:00:00"):
+            with self.subTest(observed=observed):
+                score = {
+                    "score": 0.5, "recommendation": "observe", "tested": 3,
+                    "consecutive_dead": 0, "last_fetch_error": "overall-timeout",
+                    "url_digest": url_digest(url),
+                }
+                if observed:
+                    score["last_observed_at"] = observed
+                stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {"same4": score}}
+                audit = {"generated_at_utc": "2020-01-01 04:00:00", "sources": [{
+                    "name": "same4", "url": url, "consecutive_dead": 3,
+                    "nodes": 0, "ok": False, "error": "timeout",
+                }]}
+                suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+                self.assertEqual(suggestions["disable"], [])
+                row = next(r for r in suggestions["observe"] if r["name"] == "same4")
+                self.assertEqual(row["consecutive_dead"], 0)
+                self.assertIn("总超时", row["reason"])
+
+    def test_cleanup_timeout_ignores_stale_audit_after_main_failure(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same3.example/sub"
+        stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {"same3": {
+            "score": 0.5, "recommendation": "observe", "tested": 3,
+            "consecutive_dead": 1, "last_fetch_error": "overall-timeout",
+            "url_digest": url_digest(url), "last_observed_at": "2020-01-01 05:30:00",
+        }}}
+        audit = {"generated_at_utc": "2020-01-01 04:00:00", "sources": [{
+            "name": "same3", "url": url, "consecutive_dead": 2,
+            "nodes": 0, "ok": False, "error": "timeout",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+        self.assertEqual(suggestions["disable"], [])
+        row = next(r for r in suggestions["observe"] if r["name"] == "same3")
+        self.assertEqual(row["consecutive_dead"], 1)
+        self.assertIn("总超时", row["reason"])
+
+    def test_cleanup_timeout_adopts_audit_newer_than_main_observation(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same6.example/sub"
+        stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {"same6": {
+            "score": 0.0, "recommendation": "observe", "tested": 0,
+            "consecutive_dead": 2, "last_fetch_error": "overall-timeout",
+            "url_digest": url_digest(url), "last_observed_at": "2020-01-01 04:00:00",
+        }}}
+        audit = {"generated_at_utc": "2020-01-01 05:00:00", "sources": [{
+            "name": "same6", "url": url, "consecutive_dead": 3,
+            "nodes": 0, "ok": False, "error": "timeout",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+        self.assertEqual([r["name"] for r in suggestions["disable"]], ["same6"])
+        self.assertEqual(suggestions["disable"][0]["consecutive_dead"], 3)
+
+    def test_main_records_observed_at_and_retains_on_timeout(self):
+        import main as m
+
+        url = "https://same.example/sub"
+        source = Source(url=url, name="same")
+
+        async def timeout_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=source, success=False, error="overall-timeout")]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "timestamp": "2020-01-01 04:00:00",
+                "source_scores": {"same": {
+                    "consecutive_dead": 0, "url_digest": m.url_digest(url),
+                    "last_observed_at": "2020-01-01 04:00:00",
+                }},
+            }), encoding="utf-8")
+            args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", timeout_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        entry = stats["source_scores"]["same"]
+        self.assertEqual(entry["consecutive_dead"], 0)
+        self.assertEqual(entry["last_observed_at"], "2020-01-01 04:00:00")
+
+    def test_main_updates_observed_at_on_decisive_failure(self):
+        import main as m
+
+        url = "https://same7.example/sub"
+        source = Source(url=url, name="same7")
+
+        async def fail_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=source, success=False, error="timeout")]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "timestamp": "2020-01-01 04:00:00",
+                "source_scores": {"same7": {
+                    "consecutive_dead": 0, "url_digest": m.url_digest(url),
+                    "last_observed_at": "2020-01-01 04:00:00",
+                }},
+            }), encoding="utf-8")
+            args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fail_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        entry = stats["source_scores"]["same7"]
+        self.assertEqual(entry["consecutive_dead"], 1)
+        self.assertNotEqual(entry["last_observed_at"], "2020-01-01 04:00:00")
+        self.assertRegex(entry["last_observed_at"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+
+    def test_validate_config_rejects_derived_identity_name_collision(self):
+        from core.stats import derived_source_identity
+        from tools.validate_config import validate_sources
+
+        url = "https://unnamed.example/sub"
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "sources.yaml"
+            cfg.write_text(yaml.safe_dump({"sources": [
+                {"url": url, "kind": "url", "enabled": True},
+                {"url": "https://healthy.example/sub", "name": derived_source_identity(url),
+                 "kind": "url", "enabled": True},
+            ]}, sort_keys=False), encoding="utf-8")
+            errors = validate_sources(str(cfg))
+            self.assertTrue(any("派生标识冲突" in e for e in errors))
+            cfg.write_text(yaml.safe_dump({"sources": [
+                {"url": url, "kind": "url", "enabled": True},
+                {"url": "https://healthy.example/sub", "name": "healthy",
+                 "kind": "url", "enabled": True},
+            ]}, sort_keys=False), encoding="utf-8")
+            self.assertEqual(validate_sources(str(cfg)), [])
+
+    def test_main_rejects_source_identity_collision(self):
+        import main as m
+
+        s1 = Source(url="https://unnamed.example/sub", name="")
+        s2 = Source(url="https://healthy.example/sub", name=m.source_identity(s1))
+        with tempfile.TemporaryDirectory() as d:
+            args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+            with patch("main.load_sources", return_value=[s1, s2]), self.assertRaises(ValueError):
+                asyncio.run(m.run(args))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,6 +44,18 @@ def _audit_by_name(source_audit: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(r.get("name")): r for r in rows if isinstance(r, dict) and r.get("name")}
 
 
+def _audit_evidence_is_newer(audit_time: str, score_data: Mapping[str, Any], score_dead: int) -> bool:
+    """审计观测是否晚于主流程最近一次决定性观测。
+
+    旧 stats 没有 `last_observed_at` 时退回保守规则：只允许非 0 的主流程计数让位给审计证据，
+    保留主流程成功（计数 0）的边界，避免旧审计失败链重新生成禁用建议。
+    """
+    observed_at = str(score_data.get("last_observed_at") or "").strip()
+    if audit_time and observed_at:
+        return audit_time > observed_at
+    return score_dead > 0
+
+
 def build_cleanup_suggestions(
     stats: dict[str, Any],
     source_audit: dict[str, Any],
@@ -66,7 +78,10 @@ def build_cleanup_suggestions(
         if isinstance(source_audit, dict) else ""
     )
     # 审计报告比 stats.json 更新（如维护者只重跑了审计）：以最新审计观测为准
-    audit_is_newer = bool(stats_time and audit_time and audit_time > stats_time)
+    both_times = bool(stats_time and audit_time)
+    audit_is_newer = both_times and audit_time > stats_time
+    # stats.json 不比审计旧：同名换过 URL 时，旧审计行不能覆盖新 URL 的统计
+    stats_is_newer = both_times and stats_time >= audit_time
 
     names = set(scores) | set(audit)
     for name in sorted(names):
@@ -83,12 +98,18 @@ def build_cleanup_suggestions(
         audit_timed_out = audit_data.get("error") == OVERALL_TIMEOUT_ERROR
         stats_digest = str(score_data.get("url_digest") or "")
         # 主流程 stats 的失败计数只属于生成它的那条 URL：审计行若是同名新 URL，旧观测不能沿用
-        stats_evidence_applies = not (
+        url_matches = not (
             stats_digest and audit_url and stats_digest != url_digest(audit_url)
         )
+        if not url_matches and stats_is_newer:
+            # stats 更新：审计行属于旧 URL，整行忽略，按当前 stats 证据与摘要绑定停用目标
+            audit_data = {}
+            audit_url = ""
+            audit_dead = 0
+            audit_timed_out = False
         timed_out = False
-        if not stats_evidence_applies:
-            # 旧 URL 的评分/测试数/通过率也不适用于新 URL，只保留审计行自身证据
+        if not url_matches and not stats_is_newer:
+            # 审计更新或先后不明：旧 stats 不适用于当前 URL，只保留审计行自身证据
             tested = 0
             score = 0.0
             pass_rate = None
@@ -110,8 +131,14 @@ def build_cleanup_suggestions(
                 consecutive_dead = audit_dead
             if "last_fetch_error" in score_data:
                 if score_data.get("last_fetch_error") == OVERALL_TIMEOUT_ERROR:
-                    # 主流程本轮只是批次总超时：没有新证据；同一 URL 审计行的真实失败观测仍有效
-                    if audit_data and not audit_timed_out and "consecutive_dead" in audit_data:
+                    # 主流程本轮只是批次总超时：没有新证据。只有审计观测晚于主流程最近一次
+                    # 决定性观测且非超时时，才采用它的真实失败证据；主流程成功后的 0 边界不能被旧审计覆盖
+                    if (
+                        audit_data
+                        and not audit_timed_out
+                        and "consecutive_dead" in audit_data
+                        and _audit_evidence_is_newer(audit_time, score_data, score_dead)
+                    ):
                         consecutive_dead = audit_dead
                         rec = "observe"
                     else:

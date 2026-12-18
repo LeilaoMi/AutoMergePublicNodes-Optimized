@@ -38,11 +38,13 @@ from core.sampling import protocol_priority, sample_for_real_test_weighted
 from core.scoring import ScoreInput, ScoringConfig, calculate_score, calculate_score_breakdown, load_scoring_config
 from core.stats import (
     build_source_scores,
+    derived_source_identity,
     get_stable_nodes,
     load_audit_success_digests,
     load_historical_pass_rates,
     load_node_stability,
     load_source_dead_counts,
+    load_source_observed_at,
     update_node_stability,
     update_trend_history,
     url_digest,
@@ -53,7 +55,7 @@ def source_identity(source) -> str:
     """按源名聚合每源统计；无名源用完整 URL 的稳定摘要（同前缀不同后缀不合并，也不暴露凭据）。"""
     if source.name:
         return source.name
-    return "url:" + url_digest(source.url)
+    return derived_source_identity(source.url)
 
 
 def write_stats_json(output_dir: str, stats: dict) -> None:
@@ -325,12 +327,17 @@ async def run(args):
 
     # 1) 加载订阅源
     sources = load_sources(args.sources)
+    identities = [source_identity(s) for s in sources]
+    if len(set(identities)) != len(identities):
+        # 用户配置的名称与无名来源的派生标识共用 stats 键空间：冲突会把一条源的计数/摘要写到另一条上
+        raise ValueError("来源标识重复：请检查源名称是否与无名来源的派生标识（url:<摘要>）冲突")
     enabled_sources = [s for s in sources if s.enabled]
     scoring_rules_path = getattr(args, "scoring_rules", "config/scoring.yaml")
     scoring_config = load_scoring_config(scoring_rules_path)
     protocol_rates, source_rates = load_historical_pass_rates(args.output_dir)
     current_digests = {source_identity(s): url_digest(s.url) for s in sources}
     previous_source_dead = load_source_dead_counts(args.output_dir, current_digests)
+    previous_source_observed = load_source_observed_at(args.output_dir, current_digests)
     # 本轮审计先于主流程运行：审计确认成功的同一 URL 应打断上一轮主流程的失败链
     audit_success_digests = load_audit_success_digests(args.output_dir)
     for name, digest in current_digests.items():
@@ -364,6 +371,8 @@ async def run(args):
     source_nodes: dict[str, int] = {}
     source_dead_counts: dict[str, int] = {}
     source_fetch_errors: dict[str, str] = {}
+    source_observed_at: dict[str, str] = {}
+    observed_now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
     # 跟踪每个节点来自哪个 source（用于 per-source 通过率统计）
     node_source_map: dict[str, str] = {}  # fingerprint -> source_name
     for r in fr_list:
@@ -372,10 +381,14 @@ async def run(args):
         source_fetch_errors[src_name] = str(getattr(r, "error", "") or "")
         if not r.success or len(r.nodes) == 0:
             if getattr(r, "error", "") == OVERALL_TIMEOUT_ERROR:
-                # 批次总超时不是源自身的失败证据：保留上次连续死亡计数，不推进停用
+                # 批次总超时不是源自身的失败证据：保留上次连续死亡计数与最近一次决定性观测时间，不推进停用
                 source_dead_counts[src_name] = previous_source_dead.get(src_name, 0)
+                source_observed_at[src_name] = previous_source_observed.get(src_name, "")
             else:
                 source_dead_counts[src_name] = previous_source_dead.get(src_name, 0) + 1
+                source_observed_at[src_name] = observed_now
+        else:
+            source_observed_at[src_name] = observed_now
         for n in r.nodes:
             all_nodes.append(n)
             proto_count[n.type] = proto_count.get(n.type, 0) + 1
@@ -852,6 +865,7 @@ async def run(args):
         source_dead_counts,
         source_digests=current_digests,
         source_fetch_errors=source_fetch_errors,
+        source_observed_at=source_observed_at,
     )
 
     stats = {

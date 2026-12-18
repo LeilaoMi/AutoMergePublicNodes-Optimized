@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import yaml
 
 from core.discovery import source_identity
+from core.stats import derived_source_identity
 
 SUPPORTED_KINDS = {"url", "dynamic", "list"}
 SUPPORTED_PROTOCOLS = {
@@ -52,14 +53,18 @@ def validate_sources(path: str) -> list[str]:
 
     seen_urls: set[str] = set()
     seen_names: set[str] = set()
+    unnamed_derived: dict[str, str] = {}
+    named_entries: list[tuple[str, str]] = []
     for idx, entry in enumerate(sources, 1):
         label = f"sources[{idx}]"
         if isinstance(entry, str):
+            raw_url = entry
             url = entry.strip()
             name = ""
             kind = "url"
         elif isinstance(entry, dict):
-            url = str(entry.get("url", "")).strip()
+            raw_url = str(entry.get("url", ""))
+            url = raw_url.strip()
             name = str(entry.get("name", "")).strip()
             kind = str(entry.get("kind", "url")).strip()
             if "enabled" in entry and not isinstance(entry.get("enabled"), bool):
@@ -97,6 +102,13 @@ def validate_sources(path: str) -> list[str]:
             if name in seen_names:
                 _add(errors, f"源名称重复：{name}")
             seen_names.add(name)
+            named_entries.append((name, label))
+        elif raw_url:
+            # 无名源在 stats 中按派生标识聚合；用户名称不得占用同一键空间（同 main.source_identity）
+            unnamed_derived[derived_source_identity(raw_url)] = label
+    for name, label in named_entries:
+        if name in unnamed_derived:
+            _add(errors, f"{label}.name 与无名来源的派生标识冲突：{name}")
     return errors
 
 
