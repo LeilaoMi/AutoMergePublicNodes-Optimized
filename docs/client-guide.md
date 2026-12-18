@@ -1,11 +1,11 @@
 # 客户端导入指南
 
-本项目输出分三类：
+本项目输出分四类：
 
 | 输出 | 适合人群 | 说明 |
 |---|---|---|
-| `output/verified.*` | 中国大陆用户 | 海外 sing-box 真测通过，且国内探针能与节点端口完成 TCP 握手，数量通常几十个 |
-| `output/global.*` | 海外用户，或 verified 不够用 | 海外真测通过，最多 300 个，不保证国内能连上 |
+| `output/verified.*` | 中国大陆用户 | 海外 sing-box 真测通过，且国内探针能与节点端口完成 TCP 握手，数量通常少于 global |
+| `output/global.*` | 海外用户，或 verified 不够用 | 海外真测通过（含跳过百度复测通过的节点），默认最多 300 个，不保证国内能连上 |
 | `all.*`（`data` 分支） | 自己再测速 | 全量候选池，只去重，未经测试 |
 | `output/local_verified.*` | 本地用户 | 需在本机手动运行 `tools/local_filter.py` 生成（CI 不自动产出），更贴近你的网络环境 |
 
@@ -14,6 +14,8 @@
 ---
 
 ## Clash / Mihomo / Clash Verge Rev
+
+`.yaml` 是 mihomo（Clash Meta）格式，带完整 DNS、分流规则与按地区分组；REALITY 节点默认开启 X25519MLKEM768 并统一用 chrome 指纹（主要连旧版 REALITY 服务端时可设环境变量 `CLASH_REALITY_MLKEM=0` 后本地重新生成）。
 
 推荐文件：
 
@@ -74,7 +76,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/main/o
 
 说明：
 
-- `.json` 是 sing-box 配置结构，已带 selector / url-test / DNS / route。
+- `.json` 是 sing-box 1.14+ 配置结构，已带 selector / urltest / DNS / route（低于 1.14 的内核无法导入）。
 - Karing 如果导入失败，可以改用 `.txt` 或 `.yaml` 后通过订阅转换。
 
 ---
@@ -133,7 +135,7 @@ python tools/local_filter.py --input output/all.txt --output-mode light --top-n 
 
 1. 更新订阅是否成功。
 2. 系统时间是否正确。
-3. 客户端内核是否支持 VLESS / Reality / Hysteria2 / TUIC。
+3. 客户端内核是否支持 VLESS / Reality / Hysteria2 / TUIC / AnyTLS；导入 `.json` 需要 sing-box 1.14 或更新的内核。
 4. 尝试 `global.yaml`。
 5. 运行 `tools/local_filter.py` 做本地筛选。
 

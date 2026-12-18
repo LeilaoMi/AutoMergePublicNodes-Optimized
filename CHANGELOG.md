@@ -2,6 +2,18 @@
 
 本项目所有 notable 变更记录于此。按时间倒序排列。
 
+## 2026-12-18 安全收口、rebase 合并与审计收底
+
+- 安全收口（#60）：新增 `core/path_safety.py`（`confine_path` / `confine_prefix` / `confine_child_file`），文件与命令参数收口到工作目录、系统临时目录或 `RUNNER_TEMP`；`tools/validate_outputs.py` 改用固定子命令 / 选项允许列表；清掉 SonarCloud 17 条安全告警（路径注入、命令 / 参数注入、PATH 解析）。
+- rebase 不再丢新源（#58）：`update.yml` 去掉全局 `-Xtheirs`，新增 `tools/merge_sources_on_rebase.py`，按条目 URL 身份把本轮自动禁用叠到上游版本上，保住 `discover-sources.yml` 并发追加的源；推送前复核合并结果并重跑 `validate_config`。`output/*`、`README.md` 冲突仍取 CI 版本。
+- 审计收底（#61）：
+  - `global.*` 纳入 cn-block 复测通过节点（复测结果替换首次失败记录，与首次通过节点共用同一套评分与 `top_n` 排序）；`verified` 仍只取首次全量通过。
+  - 来源连续死亡计数按上轮 stats 跨轮继承，清理建议与 ≥2 次健康告警恢复生效；死亡计数只采用晚于上一份 stats 或审计报告的观测，`overall-timeout` 不计入。
+  - TCP 预筛返回已验证 IP，探活 / 真测 / 复测在构建 sing-box 配置前把域名钉到该 IP（保留 TLS SNI 与 WS/httpupgrade/h2 Host），防 DNS 重绑定；无 TLS gRPC 无法钉 IP 时按 SSRF 拦截。发现工具共用 `core.tester.pin_node_to`。
+  - 节点 tag 去重改用集合追踪并循环消歧，预占 `direct` / `proxy` / `♻️ Auto` / `🚀 Proxy` / `其他` 与地区组名，避免与已有 `#N` 后缀或客户端保留名冲突。
+  - `all.*` 生成时给节点名补国旗前缀，前端 `extractRegion` 支持任意国旗 emoji；`docs/sources.html` 的 `classifySource` 要求 `ok && nodes > 0`。
+  - 其他边界：`fetch_all` 总超时为未完成源补 `overall-timeout` 记录；显式 YAML `null` 的 `ignore_protocols` / `blocked.ports` 按空列表处理；`core/geo.py` 先按域名上限截断再分批解析；审计报告新增 `generated_at_utc`。
+
 ## 2026-12-17 每周自动发现新订阅源
 
 - 新增 `discover-sources.yml`：每周日 20:00 UTC 搜一轮公开节点仓库，全部门槛通过才把新源直推默认分支，单次最多 3 个、活跃源封顶 120 个；手动运行默认 `dry_run`，只评估不写盘。
@@ -37,6 +49,25 @@
 - 可预期的运行失败也写本次失败报告：配置不是合法 UTF-8、`--singbox` 路径不可用时转成 `DiscoveryError`（外层再兜底 `OSError`/`UnicodeDecodeError`），不再只留一段 traceback。
 - 查重键保留 userinfo：同主机同路径、不同凭据的两个源不再被误判为重复；含日期模板（`%`）的 URL 按原串比较，`%Y` 与 `%y` 抓取时展开成不同主机，不会被主机小写化合成一个键。
 - 第八轮的失败报告测试改用本地错误（`--history-commits 0`）触发，不再依赖真实 GitHub 请求。
+
+## 2026-12-17 百分号编码修复与死源清理
+
+- `fetcher.Source.resolved_url` 只对 `kind: dynamic` 源展开日期模板（#57）：普通源的 `%20` / `%E4%B8%AD` 等百分号编码原样保留；dynamic 源先保护规范大写 `%XX` 再交给 `strftime`，日期指令与编码混用不再互相破坏。
+- `tools/audit_sources.py` 按 URL 继承连续死亡计数，换 URL 不继承旧计数，空 `name` 不再串键（#53）。
+- `tools/health_report.py` 排除已停用或已从 `config/sources.yaml` 删除的源，不再把旧源计入 `dead_2_plus`、清理建议与待停用告警（#53）。
+- 删除 `config/sources.yaml` 里 20 个早已 `enabled: false` 的死源，87 个活跃源逐条未动（#53）。
+
+## 2026-12-16 导出与校验大修
+
+- `.json` 改为 sing-box 1.14 新格式（#52）：`urltest`、`interval: "600s"`、`dns.servers[{type:"https",...}]`、`dns.final`、`route.default_domain_resolver`，移除旧版无法加载的配置；跳过 sing-box 不支持的 SSR，selector / 分组只引用实际输出的 outbound。
+- `.yaml`（mihomo）：`skip-cert-verify` 只在上游显式 insecure 时输出，YAML 对 `08`/`09` 等会被 go-yaml 误读的字符串强制加引号（#52）。
+- `.urls`：IPv6 加方括号，凭据 / 路径 / 查询参数使用 RFC3986 编码（#52）。
+- 解析与生成统一 schema 收窄（#52）：vmess 未知 cipher、非法 VLESS flow、SS 未知 method 或非法 2022 密钥、hysteria2 有 obfs 缺密码、REALITY 公钥 / short-id 非法、空 server / 非法端口等节点被过滤。
+- 新增 `tools/validate_outputs.py` 客户端校验门禁（`sing-box check` + `run` 启动冒烟、`mihomo -t`、`.urls` 回读）（#52）；`update.yml` 发布前对 `verified` / `global` 强制校验，`all` 校验失败时保留上一版 `all.*` 并继续发布其余档位；CI 固定 sing-box v1.14.9、mihomo v1.19.35 并校验 SHA256。
+- 前端导出重写为 `docs/exporter.js` ES module（#52）：修正 `ss`/`socks5` outbound 类型、TLS 与 transport 字段、UTF-8 安全 Base64、selector 只引用实际输出节点。
+- 新增 `.github/workflows/ci.yml`（ruff、basedpyright、Python / 前端测试、真实 `all.yaml` 客户端校验）与前端导出测试（#52）。
+- 抓取器新增 SSRF 与逐跳重定向校验；真测 0 通过时 `verified` / `global` 保留上一轮（不再用未经真测的 TCP 节点填充），`all.*` 仍保留全量池（#52）。
+- README 的北京时间调度表断言放宽为「写了就必须和 cron 一致，不写也通过」（#56），用户精简时段说明后不再拦 CI。
 
 ## 2026-11-04 Clash REALITY 开启 ML-KEM
 
