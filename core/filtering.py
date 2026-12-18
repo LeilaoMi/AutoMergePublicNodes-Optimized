@@ -57,7 +57,11 @@ def filter_rule_reasons(n: Node, rules: dict[str, Any]) -> list[str]:
     blocked = rules.get("blocked") or {}
     reasons: list[str] = []
 
-    ports = {int(p) for p in blocked.get("ports", list(PORT_BLOCKLIST)) if str(p).lstrip("-").isdigit()}
+    ports_raw = blocked.get("ports", list(PORT_BLOCKLIST))
+    if ports_raw is None:
+        # 显式写 `ports:`（YAML null）按校验器语义视为空列表，不能迭代 None
+        ports_raw = []
+    ports = {int(p) for p in ports_raw if str(p).lstrip("-").isdigit()}
     if n.server_port in ports:
         reasons.append(f"port:{n.server_port}")
 
@@ -153,6 +157,15 @@ def is_ssrf_target(server: str) -> bool:
     if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_RANGE:
         return True
     return False
+
+
+def same_ip(a: str, b: str) -> bool:
+    """按 IP 地址值比较：等价的 IPv6 写法（展开/压缩）视为同一地址；非 IP 字面量按字符串比较。"""
+    left, right = a.strip(), b.strip()
+    try:
+        return ipaddress.ip_address(left) == ipaddress.ip_address(right)
+    except ValueError:
+        return left == right
 
 
 def filter_ssrf(nodes: list[Node]) -> tuple[list[Node], int]:

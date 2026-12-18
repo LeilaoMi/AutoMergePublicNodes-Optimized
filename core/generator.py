@@ -122,20 +122,52 @@ def _clamp_tag(tag: str) -> str:
     return tag[:MAX_TAG_LENGTH - 3] + "(…)"
 
 
-def _unique_clamped_tag(tag: str, used: dict[str, int]) -> str:
+def _unique_clamped_tag(tag: str, used: set[str], next_seq: dict[str, int]) -> str:
     base = _clamp_tag(tag)
-    if base not in used:
-        used[base] = 0
-        return base
-    used[base] += 1
-    suffix = f"#{used[base]}"
-    return f"{base[:MAX_TAG_LENGTH - len(suffix)]}{suffix}"
+    candidate = base
+    if candidate in used:
+        seq = 1
+        while True:
+            suffix = f"#{seq}"
+            prefix = base[:MAX_TAG_LENGTH - len(suffix)]
+            # 不同 base 截短后可能生成同一候选名：按候选前缀共享分配进度，避免各自从 1 重扫
+            ns_key = f"{len(prefix)}:{prefix}"
+            shared = next_seq.get(ns_key, 1)
+            if shared > seq:
+                seq = shared
+                continue
+            candidate = f"{prefix}{suffix}"
+            seq += 1
+            next_seq[ns_key] = seq
+            if candidate not in used:
+                break
+    used.add(candidate)
+    return candidate
 
 
-def _prepare_nodes(nodes: list[Node]) -> list[Node]:
+# sing-box 内建 outbound tag 为小写 direct/proxy；Mihomo 另注册这组大写内建 proxy 名，
+# 同名节点会让 mihomo -t 报 duplicate name 并拒绝整份 YAML。
+# GLOBAL 虽不报错，但 Mihomo 加载时用内建 selector 覆盖同名节点，实际节点不可达。
+_BASE_RESERVED_TAGS: frozenset[str] = frozenset({
+    "direct", "proxy",
+    "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE", "GLOBAL",
+    "♻️ Auto", "🚀 Proxy", "其他", *_REGION_NAMES.values(),
+})
+
+
+def _reserved_tags(nodes: list[Node], flag_map: dict[str, str] | None = None) -> set[str]:
+    """客户端内建 outbound / 分组名不能被节点 tag 占用，否则客户端拒绝整份配置。"""
+    reserved = set(_BASE_RESERVED_TAGS)
+    for n in nodes:
+        reserved.add(_extract_region(n.tag, n.server, flag_map))
+    return reserved
+
+
+def _prepare_nodes(nodes: list[Node], flag_map: dict[str, str] | None = None) -> list[Node]:
     """返回 tag 已截断且唯一的新节点列表，不修改输入对象。"""
-    used: dict[str, int] = {}
-    return [replace(n, tag=_unique_clamped_tag(n.tag, used)) for n in nodes]
+    used = _reserved_tags(nodes, flag_map)
+    next_seq: dict[str, int] = {}
+    return [replace(n, tag=_unique_clamped_tag(n.tag, used, next_seq)) for n in nodes]
 
 
 def _ensure_unique_tags(nodes: list[Node]) -> None:
@@ -632,7 +664,7 @@ def write_outputs(
     import os
     os.makedirs(output_dir, exist_ok=True)
 
-    nodes = _prepare_nodes(nodes)
+    nodes = _prepare_nodes(nodes, flag_map)
 
     # 1) URL 列表
     urls = [u for n in nodes if (u := node_to_url(n))]
@@ -816,6 +848,7 @@ def write_chunked_outputs(
     repo_path: str | None = None,
     branch: str = "main",
     chunk_size: int = 100,
+    flag_map: dict[str, str] | None = None,
 ) -> int:
     """将节点按 chunk_size 拆分，输出 {prefix}_1.txt ~ {prefix}_N.txt。
 
@@ -825,7 +858,7 @@ def write_chunked_outputs(
     chunk_dir = os.path.join(output_dir, "chunks")
     os.makedirs(chunk_dir, exist_ok=True)
 
-    prepared = _prepare_nodes(nodes)
+    prepared = _prepare_nodes(nodes, flag_map)
     urls = [u for n in prepared if (u := node_to_url(n))]
 
     # 先清理旧文件：即使本轮没有可导出 URL，也不能残留上一轮分块
@@ -858,6 +891,7 @@ def write_protocol_outputs(
     prefix: str = "verified",
     repo_path: str | None = None,
     branch: str = "main",
+    flag_map: dict[str, str] | None = None,
 ) -> int:
     """按协议类型分文件输出 base64 订阅。
 
@@ -867,7 +901,7 @@ def write_protocol_outputs(
     proto_dir = os.path.join(output_dir, "by_protocol")
     os.makedirs(proto_dir, exist_ok=True)
 
-    prepared = _prepare_nodes(nodes)
+    prepared = _prepare_nodes(nodes, flag_map)
 
     # 按协议分组
     proto_groups: dict[str, list[str]] = {}

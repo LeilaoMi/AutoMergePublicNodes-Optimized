@@ -1043,6 +1043,26 @@ class RunDiscoveryTests(unittest.TestCase):
         _, dropped_unresolved = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_nothing))
         self.assertEqual(dropped_unresolved, 2)
 
+    def test_verify_public_nodes_drops_unpinnable_no_tls_grpc_domain(self):
+        from tools.discover_new_sources import _verify_public_nodes
+
+        nodes = parse_content(
+            "\n".join([
+                "vless://00000000-0000-0000-0000-000000000001@grpc.example:8080"
+                "?encryption=none&type=grpc&serviceName=svc#grpc-plain",
+                "vless://00000000-0000-0000-0000-000000000002@93.184.216.34:8080"
+                "?encryption=none&type=grpc&serviceName=svc#grpc-ip",
+            ])
+        )
+
+        async def _public(host: str, port: int, timeout: float) -> list[str]:
+            return ["93.184.216.34"]
+
+        verified, dropped = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_public))
+        # 无 TLS gRPC 的 authority 取自拨号地址，无法保留域名同时钉 IP：域名节点必须剔除，IP 节点保留
+        self.assertEqual(dropped, 1)
+        self.assertEqual([node.server for node in verified], ["93.184.216.34"])
+
     def test_verify_public_nodes_prefers_ipv4(self):
         from tools.discover_new_sources import _verify_public_nodes
 
@@ -1073,36 +1093,36 @@ class RunDiscoveryTests(unittest.TestCase):
         self.assertEqual(dropped, 0)
 
     def test_pin_fills_empty_tls_server_name(self):
-        from tools.discover_new_sources import _pin_node_to
+        from core.tester import pin_node_to
 
         node = parse_content(
             "vless://00000000-0000-0000-0000-000000000001@node.example:443?encryption=none&security=tls#a"
         )[0]
         node.raw["tls"]["server_name"] = ""  # Clash 里 servername: "" 的等价形态
-        pinned = _pin_node_to(node, "93.184.216.34")
+        pinned = pin_node_to(node, "93.184.216.34")
         self.assertEqual(pinned.server, "93.184.216.34")
         self.assertEqual(pinned.raw["tls"]["server_name"], "node.example")
         self.assertEqual(node.raw["tls"]["server_name"], "")  # 原节点不被修改
 
     def test_pin_respects_lowercase_ws_host_header(self):
-        from tools.discover_new_sources import _pin_node_to
+        from core.tester import pin_node_to
 
         node = parse_content(
             "vless://00000000-0000-0000-0000-000000000001@node.example:443?encryption=none&security=tls&type=ws#a"
         )[0]
         node.raw["transport"]["headers"] = {"host": "cdn.example.com"}
-        pinned = _pin_node_to(node, "93.184.216.34")
+        pinned = pin_node_to(node, "93.184.216.34")
         self.assertEqual(pinned.raw["transport"]["headers"], {"host": "cdn.example.com"})
 
     def test_pin_fills_h2_default_host_without_tls(self):
-        from tools.discover_new_sources import _pin_node_to
+        from core.tester import pin_node_to
 
         node = parse_content(
             "vless://00000000-0000-0000-0000-000000000001@node.example:8080?encryption=none&type=http&path=%2Fh2#a"
         )[0]
         node.raw["transport"]["host"] = []
-        pinned = _pin_node_to(node, "93.184.216.34")
-        self.assertEqual(pinned.raw["transport"]["host"], ["node.example:8080"])
+        pinned = pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.raw["transport"]["host"], ["node.example"])
 
     def test_passed_flags_use_node_identity_not_fingerprint(self):
         from core.tester import TestResult

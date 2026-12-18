@@ -19,7 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
-from core.fetcher import fetch_all, load_sources
+from core.fetcher import OVERALL_TIMEOUT_ERROR, fetch_all, load_sources
+from core.path_safety import UnsafePathError, confine_child_file, confine_path
+from core.stats import url_digest
 
 
 def is_dynamic(url: str) -> bool:
@@ -62,6 +64,74 @@ def load_previous_audit(path: str) -> dict[str, int]:
 
 
 
+def _read_json_file(path: str) -> dict[str, object] | None:
+    """读取 JSON 文件；与 stats 工具一致，先经 path_safety 收口，拒绝越界/符号链接逃逸。"""
+    try:
+        safe = confine_path(path, must_exist=True)
+    except UnsafePathError:
+        try:
+            safe = confine_child_file(Path(path).parent, Path(path).name)
+        except UnsafePathError:
+            return None
+    try:
+        with safe.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def load_previous_audit_time(path: str) -> str:
+    """读取上一份审计报告的生成时间（UTC），供与主流程观测时间比较先后。"""
+    prev = _read_json_file(path)
+    if prev is None:
+        return ""
+    return str(prev.get("generated_at_utc") or "").strip()
+
+
+def _main_override_eligible(data: dict[str, object], stats_time: str, prev_audit_time: str) -> bool:
+    """主流程对该来源的最新决定性观测是否晚于上一份审计时间。"""
+    observed_at = str(data.get("last_observed_at") or "").strip()
+    if observed_at:
+        return observed_at > prev_audit_time
+    if not stats_time or stats_time <= prev_audit_time:
+        return False
+    return data.get("last_fetch_error") != OVERALL_TIMEOUT_ERROR
+
+
+def load_main_reset_digests(output: str, prev_audit_time: str) -> set[str]:
+    """读取上一份审计之后主流程确认成功（consecutive_dead == 0）的 URL 摘要。
+
+    只让主流程的成功截断上一份审计的失败链；主流程自己的失败计数不并入审计计数，
+    自动停用的连续计数仍只从上一份审计的基线累加。
+    - 新 stats 带 `last_observed_at`：仅当该时间晚于上一份审计时间时采用；
+    - 旧 stats 无观测时间：退回比较 stats.timestamp，且排除批次总超时（无新证据）。
+    """
+    if not prev_audit_time:
+        return set()
+    stats = _read_json_file(str(Path(output).with_name("stats.json")))
+    if stats is None:
+        return set()
+    scores = stats.get("source_scores")
+    if not isinstance(scores, dict):
+        return set()
+    stats_time = str(stats.get("timestamp") or "").strip()
+    resets: set[str] = set()
+    for data in scores.values():
+        if not isinstance(data, dict):
+            continue
+        digest = str(data.get("url_digest") or "").strip()
+        if not digest or not _main_override_eligible(data, stats_time, prev_audit_time):
+            continue
+        try:
+            dead = int(data.get("consecutive_dead", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if dead == 0:
+            resets.add(digest)
+    return resets
+
+
 def disable_dead_sources(sources_path: str, dead_urls: set[str]) -> int:
     """§2.4 原子写: 先写到 .tmp, 再 rename 替换原文件, 避免中途崩溃损坏 sources.yaml"""
     if not dead_urls:
@@ -89,6 +159,8 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
 
     # 加载上次审计历史
     prev_dead = load_previous_audit(output)
+    prev_audit_time = load_previous_audit_time(output)
+    main_reset_digests = load_main_reset_digests(output, prev_audit_time)
 
     print("\n开始抓取...")
     start = time.time()
@@ -101,7 +173,15 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     for r in results:
         is_dead = not r.success or len(r.nodes) == 0
         prev_count = prev_dead.get(r.source.url.strip(), 0)
-        consecutive = (prev_count + 1) if is_dead else 0
+        digest = url_digest(r.source.url)
+        if digest in main_reset_digests:
+            # 上一份审计之后主流程确认成功：成功之前的旧审计失败链不再累加
+            prev_count = 0
+        if r.error == OVERALL_TIMEOUT_ERROR:
+            # 批次总超时不是源自身的失败证据：保留上次计数，不推进自动停用
+            consecutive = prev_count
+        else:
+            consecutive = (prev_count + 1) if is_dead else 0
 
         row = {
             "url": r.source.url,
@@ -144,11 +224,20 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     lines.append("")
     lines.append("建议禁用的源（无节点或抓取失败）:")
     for r in rows:
-        if not r["ok"] or r["nodes"] == 0:
+        if (not r["ok"] or r["nodes"] == 0) and r.get("error") != OVERALL_TIMEOUT_ERROR:
+            lines.append(f"  - {r['url']}")
+    timed_out = [r for r in rows if r.get("error") == OVERALL_TIMEOUT_ERROR]
+    if timed_out:
+        lines.append("")
+        lines.append(f"本轮批次总超时未完成（不计入连续死源）: {len(timed_out)} 个")
+        for r in timed_out:
             lines.append(f"  - {r['url']}")
 
-    # 连续 2 次 0 节点的源（建议自动下线）
-    auto_disable = [r for r in rows if r["consecutive_dead"] >= 2]
+    # 连续 2 次 0 节点的源（建议自动下线）；本轮批次总超时的源只是保留了历史计数，不算新失败证据
+    auto_disable = [
+        r for r in rows
+        if r.get("error") != OVERALL_TIMEOUT_ERROR and r["consecutive_dead"] >= 2
+    ]
     if auto_disable:
         lines.append("")
         lines.append("⚠️ 连续 2+ 次 0 节点的源（建议自动下线）:")
@@ -157,7 +246,10 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
 
     disabled_count = 0
     if disable_dead_threshold > 0:
-        dead_urls = {r["url"] for r in rows if r["consecutive_dead"] >= disable_dead_threshold}
+        dead_urls = {
+            r["url"] for r in rows
+            if r.get("error") != OVERALL_TIMEOUT_ERROR and r["consecutive_dead"] >= disable_dead_threshold
+        }
         disabled_count = disable_dead_sources(sources_path, dead_urls)
         lines.append("")
         lines.append(f"自动禁用阈值: {disable_dead_threshold} 次；本次禁用: {disabled_count} 个源")
@@ -168,6 +260,8 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     # JSON 输出
     payload = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        # UTC 时间供清理工具/主流程与 stats.json 的 timestamp 比较先后
+        "generated_at_utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
         "sources_total": len(rows),
         "healthy": healthy,
         "broken": broken,

@@ -21,7 +21,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -61,9 +61,9 @@ from core.discovery import (
     url_rejection_reason,
 )
 from core.fetcher import fetch_text_validated
-from core.filtering import is_ssrf_target
+from core.filtering import is_ssrf_target, same_ip
 from core.parser import Node, parse_content
-from core.tester import SingBoxTester, TestResult
+from core.tester import SingBoxTester, TestResult, pin_node_to
 from tools.validate_config import validate_sources
 
 CST = timezone(timedelta(hours=8))
@@ -423,45 +423,6 @@ async def _resolve_host_ips(host: str, port: int, timeout: float) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
-def _pin_node_to(node: Node, ip: str) -> Node:
-    """复制节点并把 server 换成校验过的 IP，同时保住 WS / httpupgrade 的默认 Host。
-
-    sing-box 在没有显式 Host 时用 `server:port` 当 Host；钉 IP 后如果不补回来，
-    依赖 Host 路由的服务端会拒握手，好源会被误判成连不通。
-    """
-    raw = dict(node.raw)
-    tls = raw.get("tls")
-    if isinstance(tls, dict) and tls.get("enabled") and not str(tls.get("server_name") or "").strip():
-        # 空 server_name 时 sing-box 用拨号地址做证书校验名，钉 IP 后必须补回原域名
-        tls = dict(tls)
-        tls["server_name"] = node.server
-        raw["tls"] = tls
-    transport = raw.get("transport")
-    if isinstance(transport, dict):
-        transport = dict(transport)
-        kind = transport.get("type")
-        if kind == "ws":
-            headers = transport.get("headers")
-            headers = dict(headers) if isinstance(headers, dict) else {}
-            # Clash 的 ws-opts.headers 里 Host 可能小写，判断要不分大小写
-            has_host = any(
-                str(key).lower() == "host" and str(value).strip() for key, value in headers.items()
-            )
-            if not has_host:
-                headers["Host"] = f"{node.server}:{node.server_port}"
-            transport["headers"] = headers
-        elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():
-            transport["host"] = node.server
-        elif kind == "h2":
-            hosts = transport.get("host")
-            empty = not hosts or (isinstance(hosts, list) and not any(str(item).strip() for item in hosts))
-            tls_enabled = isinstance(tls, dict) and bool(tls.get("enabled"))
-            if empty and not tls_enabled:
-                transport["host"] = [f"{node.server}:{node.server_port}"]
-        raw["transport"] = transport
-    return replace(node, server=ip, raw=raw)
-
-
 async def _verify_public_nodes(
     nodes: Sequence[Node],
     limit: int,
@@ -472,6 +433,8 @@ async def _verify_public_nodes(
 
     返回 (可测节点, 被剔除数)。只检查前 `limit` 个：确认够数就够，不必为几千个节点
     逐个等 DNS。解析失败或只解析到私网/回环/云元数据地址的节点不送测，也不计入净新增。
+    无法把拨号地址钉到该 IP 的节点（当前只有无 TLS gRPC）同样剔除：sing-box 只能按
+    域名重新解析，会留下 DNS rebinding 窗口。
     """
     checked = list(nodes)[: max(limit, 1)]
     resolved = await asyncio.gather(*[resolver(node.server, node.server_port, timeout) for node in checked])
@@ -486,7 +449,15 @@ async def _verify_public_nodes(
         if ip is None:
             dropped += 1
             continue
-        verified.append(node if ip == node.server else _pin_node_to(node, ip))
+        if same_ip(ip, node.server):
+            verified.append(node)
+            continue
+        pinned = pin_node_to(node, ip)
+        if not same_ip(pinned.server, ip):
+            # 无 TLS gRPC 无法在保留原域名的同时钉拨号地址，交还给 sing-box 只会按域名重解析
+            dropped += 1
+            continue
+        verified.append(pinned)
     return verified, dropped
 
 

@@ -20,12 +20,13 @@ import socket
 import tempfile
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import aiohttp
 from aiohttp_socks import ProxyConnector
 
+from core.filtering import same_ip
 from core.generator import node_to_singbox
 from core.parser import Node
 
@@ -113,6 +114,89 @@ def _find_free_port(start: int, end: int) -> int:
     raise RuntimeError("no free port available")
 
 
+def _format_host(server: str, port: int | None = None) -> str:
+    """按 sing-box metadata 的规则格式化主机：IPv6 加方括号，按需带端口。"""
+    host = str(server or "").strip()
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    bracketed = f"[{host}]" if ":" in host else host
+    return f"{bracketed}:{port}" if port is not None else bracketed
+
+
+def _header_value_has_text(value: object) -> bool:
+    """判断请求头值是否含有非空文本；Clash 列表值逐个元素判断，空列表/空白项不算。"""
+    values = value if isinstance(value, (list, tuple)) else [value]
+    return any(item is not None and str(item).strip() for item in values)
+
+
+def pin_node_to(node: Node, ip: str) -> Node:
+    """复制节点并把 server 换成校验过的 IP，同时保住各传输实际使用的默认 Host / authority。
+
+    sing-box v1.14.9 的默认值各不相同（见 transport/v2ray* / option/v2ray_transport.go）：
+    - ws：无显式 Host 时用 server:port；
+    - httpupgrade：显式 host 优先；否则 TLS 用 SNI（tls.server_name），无 TLS 用 server:port；
+    - h2（sing-box 的 http 传输）：显式 host 优先；无 TLS 且为空时用不带端口的 server；
+      TLS 且为空时 sing-box 固定用 www.example.com，保持不改写；
+    - 无 TLS 的 gRPC：sing-box 用拨号地址作为请求 authority，无法单独指定 authority；
+      钉 IP 会把 authority 从域名改成 IP:port，因此这类节点跳过 IP 固定。
+    空 server_name 时 sing-box 用拨号地址做证书校验名，钉 IP 后同样必须补回原域名。
+    """
+    raw = dict(node.raw)
+    tls = raw.get("tls")
+    tls_enabled = isinstance(tls, dict) and bool(tls.get("enabled"))
+    transport = raw.get("transport")
+    if isinstance(transport, dict) and transport.get("type") == "grpc" and not tls_enabled:
+        return node
+    if tls_enabled and isinstance(tls, dict) and not str(tls.get("server_name") or "").strip():
+        tls = dict(tls)
+        tls["server_name"] = node.server
+        raw["tls"] = tls
+    if isinstance(transport, dict):
+        transport = dict(transport)
+        kind = transport.get("type")
+        if kind == "ws":
+            headers = transport.get("headers")
+            headers = dict(headers) if isinstance(headers, dict) else {}
+            # Clash 的 ws-opts.headers 里 Host 可能小写/列表；空列表或空白项不算显式 Host。
+            # 列表里的空首项会让 sing-box 的 headers.Get("Host") 返回空串，必须剔除后再保留显式值。
+            host_keys = [key for key in headers if str(key).lower() == "host"]
+            has_host = False
+            for key in host_keys:
+                value = headers[key]
+                if isinstance(value, (list, tuple)):
+                    cleaned = [
+                        str(item).strip()
+                        for item in value
+                        if item is not None and str(item).strip()
+                    ]
+                    if cleaned:
+                        headers[key] = cleaned
+                        has_host = True
+                    else:
+                        del headers[key]
+                elif value is not None and str(value).strip():
+                    headers[key] = str(value).strip()
+                    has_host = True
+                else:
+                    del headers[key]
+            if not has_host:
+                headers["Host"] = _format_host(node.server, node.server_port)
+            transport["headers"] = headers
+        elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():
+            if tls_enabled:
+                sni = str((tls or {}).get("server_name") or "").strip() or node.server
+                transport["host"] = _format_host(sni)
+            else:
+                transport["host"] = _format_host(node.server, node.server_port)
+        elif kind == "h2":
+            hosts = transport.get("host")
+            empty = not hosts or (isinstance(hosts, list) and not any(str(item).strip() for item in hosts))
+            if empty and not tls_enabled:
+                transport["host"] = [_format_host(node.server)]
+        raw["transport"] = transport
+    return replace(node, server=ip, raw=raw)
+
+
 def build_singbox_config(node: Node, socks_port: int) -> dict[str, Any] | None:
     """构造 sing-box 临时配置：SOCKS5 入站 + 节点出站；sing-box 无法表达的节点返回 None。
 
@@ -147,7 +231,8 @@ class SingBoxTester:
                  skip_target_kinds: Iterable[str] | None = None,
                  probe_only: bool = False,
                  test_one_timeout: float = 15.0,
-                 unlock_budget_sec: float = 4.0):
+                 unlock_budget_sec: float = 4.0,
+                 verified_ips: dict[str, str] | None = None):
         if not os.path.exists(sb_path):
             raise FileNotFoundError(f"sing-box binary not found: {sb_path}")
         self.sb_path = os.path.abspath(sb_path)
@@ -159,6 +244,7 @@ class SingBoxTester:
         self.probe_only = probe_only
         self.test_one_timeout = test_one_timeout  # 单节点总超时，防 tail latency
         self.unlock_budget_sec = unlock_budget_sec  # 解锁检测总预算（不影响 pass/fail）
+        self.verified_ips = dict(verified_ips or {})  # fingerprint → TCP 预筛已验证的 IP
         self._port_counter = 30000
 
     def _alloc_port(self) -> int:
@@ -217,7 +303,17 @@ class SingBoxTester:
             result.error = "no free ports"
             return result
 
-        config = build_singbox_config(node, port)
+        outbound_node = node
+        verified_ip = self.verified_ips.get(node.fingerprint())
+        if verified_ip and not same_ip(verified_ip, node.server):
+            # 防 DNS rebinding：只把已验证 IP 交给 sing-box，SNI/Host 由 pin_node_to 保留
+            outbound_node = pin_node_to(node, verified_ip)
+            if not same_ip(outbound_node.server, verified_ip):
+                # 无 TLS gRPC 无法在保留 authority 的同时钉拨号 IP；交还 sing-box 只会按域名重新解析
+                result.error = "ssrf:unpinned-no-tls-grpc"
+                result.error_detail = build_error_detail(result.error)
+                return result
+        config = build_singbox_config(outbound_node, port)
         if config is None:
             raw_tp = node.raw.get("transport")
             transport = str(raw_tp.get("type", node.type)) if isinstance(raw_tp, dict) else node.type

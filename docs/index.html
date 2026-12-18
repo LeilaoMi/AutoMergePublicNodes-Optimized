@@ -149,7 +149,7 @@
 
 <script type="module">
 import yaml from "./vendor/js-yaml.mjs";
-import { buildBase64WithStats, buildSingboxExport, clashDocumentProxies } from "./exporter.js";
+import { buildBase64WithStats, buildSingboxExport, clashDocumentProxies, extractRegion } from "./exporter.js";
 
 // ============ 状态 ============
 let allProxies = [];      // 全量 clash proxies
@@ -215,31 +215,6 @@ async function loadCiResults() {
 
 function ciOf(p) { return ciResults.get(`${p.server}:${p.port}`); }
 
-// 国旗 emoji → 国家代码(覆盖常见代理地区)
-const FLAG_TO_CC = {
-  "🇭🇰":"HK","🇹🇼":"TW","🇯🇵":"JP","🇰🇷":"KR","🇸🇬":"SG","🇺🇸":"US","🇨🇦":"CA",
-  "🇬🇧":"GB","🇫🇷":"FR","🇩🇪":"DE","🇳🇱":"NL","🇷🇺":"RU","🇺🇦":"UA","🇮🇳":"IN",
-  "🇦🇺":"AU","🇹🇷":"TR","🇧🇷":"BR","🇮🇩":"ID","🇹🇭":"TH","🇻🇳":"VN","🇵🇭":"PH",
-  "🇲🇾":"MY","🇮🇷":"IR","🇦🇷":"AR","🇲🇽":"MX","🇮🇹":"IT","🇪🇸":"ES","🇸🇪":"SE",
-  "🇨🇭":"CH","🇫🇮":"FI","🇳🇴":"NO","🇩🇰":"DK","🇵🇱":"PL","🇨🇿":"CZ","🇭🇺":"HU",
-  "🇷🇴":"RO","🇧🇬":"BG","🇪🇬":"EG","🇿🇦":"ZA","🇳🇬":"NG","🇦🇪":"AE","🇮🇱":"IL",
-  "🇰🇿":"KZ","🇲🇳":"MN","🇰🇭":"KH","🇱🇦":"LA","🇲🇲":"MM","🇱🇰":"LK","🇧🇩":"BD",
-  "🇵🇰":"PK","🇶🇦":"QA","🇰🇼":"KW","🇸🇦":"SA","🇴🇲":"OM","🇯🇴":"JO","🇱🇧":"LB",
-};
-// 名称里的大写 CC(2-3 字母,如 US- / HK / JP_ )
-const CC_REGEX = /(?:^|[\s\-_|])((?:HK|TW|JP|KR|SG|US|CA|GB|UK|FR|DE|NL|RU|UA|IN|AU|TR|BR|ID|TH|VN|PH|MY|IR|AR|MX|IT|ES|SE|CH|FI|NO|DK|PL|CZ|HU|RO|BG|EG|ZA|NG|AE|IL|KZ|MN|KH|LA|LK|BD|PK|QA|KW|SA|OM|JO|LB))(?:[\s\-_|]|$)/;
-
-function extractRegion(proxy) {
-  const name = proxy.name || "";
-  // 1) 优先匹配开头的国旗 emoji
-  for (const [flag, cc] of Object.entries(FLAG_TO_CC)) {
-    if (name.startsWith(flag)) return cc;
-  }
-  // 2) 名称中的大写 CC
-  const m = name.match(CC_REGEX);
-  if (m) return m[1];
-  return "?";
-}
 
 function setStatus(type, msg) {
   const el = $("status");

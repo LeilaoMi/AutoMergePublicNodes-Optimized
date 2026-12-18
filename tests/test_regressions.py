@@ -222,7 +222,10 @@ class RegressionTests(unittest.TestCase):
         ]
         with patch("core.fetcher.fetch_source", fake_fetch_source):
             results = asyncio.run(fetch_all(sources, concurrency=2, timeout=1, overall_timeout=0.05))
-        self.assertEqual([r.source.name for r in results], ["fast"])
+        self.assertEqual([r.source.name for r in results], ["fast", "slow"])
+        slow = next(r for r in results if r.source.name == "slow")
+        self.assertFalse(getattr(slow, "success", False))
+        self.assertEqual(slow.error, "overall-timeout")
 
     # ===== v2.1 新增回归测试 =====
 
@@ -421,7 +424,8 @@ class RegressionTests(unittest.TestCase):
         with patch("asyncio.open_connection", fake_open_connection), \
              patch("main._resolve_safe_ips", fake_resolve_safe):
             results = asyncio.run(m.tcp_check_batch(nodes, concurrency=2, timeout=1, error_counts=errors))
-        self.assertEqual([n.tag for n, _ in results], ["fast", "slow"])
+        self.assertEqual([n.tag for n, _, _ in results], ["fast", "slow"])
+        self.assertEqual({n.tag: ip for n, _, ip in results}, {"fast": "192.0.2.1", "slow": "192.0.2.2"})
         self.assertEqual(errors.get("OSError"), 1)
 
     def test_main_stats_include_stage_durations_and_error_details(self):
@@ -700,10 +704,10 @@ class RegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "sources.yaml"
             src.write_text("sources:\n  - name: dead\n    url: https://dead\n    enabled: true\n  - name: good\n    url: https://good\n    enabled: true\n", encoding="utf-8")
-            preview = build_disable_patch_preview(str(src), {"dead"})
+            preview = build_disable_patch_preview(str(src), {"dead": "https://dead"})
             self.assertIn("changed: 1", preview)
             self.assertIn("enabled: false", preview)
-            changed = apply_disable_suggestions(str(src), {"dead"})
+            changed = apply_disable_suggestions(str(src), {"dead": "https://dead"})
             self.assertEqual(changed, 1)
             data = yaml.safe_load(src.read_text(encoding="utf-8"))
             self.assertFalse(data["sources"][0]["enabled"])

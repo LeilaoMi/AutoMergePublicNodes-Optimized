@@ -14,6 +14,9 @@ import {
   buildSingboxExport,
   buildSingboxJson,
   clashDocumentProxies,
+  extractRegion,
+  classifySource,
+  isDeadCandidate,
 } from "../docs/exporter.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -661,4 +664,25 @@ test("index.html 通过 clashDocumentProxies 清洗旧版 skip-cert-verify", () 
   const index = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
   assert.ok(index.includes("clashDocumentProxies"));
   assert.ok(!index.includes("Array.isArray(doc.proxies) ? doc.proxies.filter"));
+});
+
+test("extractRegion 识别任意国旗并保留未知地区兜底", () => {
+  assert.equal(extractRegion({ name: "🇦🇹 Austria 01" }), "AT");
+  assert.equal(extractRegion({ name: "🇺🇸 US node" }), "US");
+  assert.equal(extractRegion({ name: "HK-01" }), "HK");
+  assert.equal(extractRegion({ name: "hysteria2-2171505926" }), "?");
+});
+
+test("classifySource 把 HTTP 200 但 0 节点归为非健康", () => {
+  assert.equal(classifySource({ ok: true, nodes: 0, consecutive_dead: 9 }), "dead");
+  assert.equal(classifySource({ ok: true, nodes: 0, consecutive_dead: 0 }), "dying");
+  assert.equal(classifySource({ ok: true, nodes: 5, consecutive_dead: 0 }), "ok");
+  assert.equal(classifySource({ ok: false, nodes: 0, consecutive_dead: 3 }), "dead");
+});
+
+test("isDeadCandidate 排除批次总超时记录并保留普通失败源", () => {
+  assert.equal(isDeadCandidate({ consecutive_dead: 3, error: "" }), true);
+  assert.equal(isDeadCandidate({ consecutive_dead: 3, error: "timeout" }), true);
+  assert.equal(isDeadCandidate({ consecutive_dead: 3, error: "overall-timeout" }), false);
+  assert.equal(isDeadCandidate({ consecutive_dead: 2, error: "" }), false);
 });

@@ -58,9 +58,9 @@ async def run(args: argparse.Namespace) -> int:
 
     if args.tcp_check:
         print(f"[4/4] 本地 TCP 预筛选（并发 {args.concurrency}, 超时 {args.tcp_timeout}s）...")
-        tcp_results: list[tuple[Node, float]] = await tcp_check_batch(nodes, args.concurrency, args.tcp_timeout)
+        tcp_results: list[tuple[Node, float, str]] = await tcp_check_batch(nodes, args.concurrency, args.tcp_timeout)
         tcp_results.sort(key=lambda item: item[1])
-        selected = [n for n, _ in tcp_results[: args.top_n if args.top_n > 0 else None]]
+        selected = [n for n, _, _ in tcp_results[: args.top_n if args.top_n > 0 else None]]
         print(f"      TCP 可达: {len(tcp_results)}；输出: {len(selected)}")
     else:
         selected = nodes[: args.top_n if args.top_n > 0 else None]
