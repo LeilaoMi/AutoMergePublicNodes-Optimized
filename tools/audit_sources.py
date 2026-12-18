@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import yaml
 
 from core.fetcher import OVERALL_TIMEOUT_ERROR, fetch_all, load_sources
+from core.path_safety import UnsafePathError, confine_child_file, confine_path
 from core.stats import url_digest
 
 
@@ -63,16 +64,29 @@ def load_previous_audit(path: str) -> dict[str, int]:
 
 
 
+def _read_json_file(path: str) -> dict[str, object] | None:
+    """读取 JSON 文件；与 stats 工具一致，先经 path_safety 收口，拒绝越界/符号链接逃逸。"""
+    try:
+        safe = confine_path(path, must_exist=True)
+    except UnsafePathError:
+        try:
+            safe = confine_child_file(Path(path).parent, Path(path).name)
+        except UnsafePathError:
+            return None
+    try:
+        with safe.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def load_previous_audit_time(path: str) -> str:
     """读取上一份审计报告的生成时间（UTC），供与主流程观测时间比较先后。"""
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            prev = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    prev = _read_json_file(path)
+    if prev is None:
         return ""
-    if isinstance(prev, dict):
-        return str(prev.get("generated_at_utc") or "").strip()
-    return ""
+    return str(prev.get("generated_at_utc") or "").strip()
 
 
 def _main_override_eligible(data: dict[str, object], stats_time: str, prev_audit_time: str) -> bool:
@@ -93,11 +107,10 @@ def load_main_dead_overrides(output: str, prev_audit_time: str) -> dict[str, int
     """
     if not prev_audit_time:
         return {}
-    try:
-        stats = json.loads(Path(output).with_name("stats.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    stats = _read_json_file(str(Path(output).with_name("stats.json")))
+    if stats is None:
         return {}
-    scores = stats.get("source_scores") if isinstance(stats, dict) else None
+    scores = stats.get("source_scores")
     if not isinstance(scores, dict):
         return {}
     stats_time = str(stats.get("timestamp") or "").strip()
