@@ -152,11 +152,10 @@ class F01CnBlockMergeTests(unittest.TestCase):
         self.assertEqual(stats["nodes_global_output"], 1)
         self.assertEqual(stats["nodes_global_extra_from_cn_block"], 0)
 
-    def test_retry_only_success_keeps_verified_degraded_protection(self):
+    def _run_retry_only(self, *, retry_node, prefix):
         import main as m
 
         source = Source(url="https://example.com/sub.txt", name="mock-source")
-        retry_node = Node("vless", "retry-only", "8.8.4.9", 443, {"uuid": UUID})
         fetch_result = _fetch_result(source, [retry_node])
 
         async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
@@ -176,11 +175,11 @@ class F01CnBlockMergeTests(unittest.TestCase):
                 return [TestResult(node=n, success=False, error="cn-block:status=403") for n in nodes]
 
         with tempfile.TemporaryDirectory() as d:
-            old_node = Node("vless", "old-verified", "8.8.8.8", 443, {"uuid": f"{UUID}-old"})
-            write_outputs([old_node], d, prefix="verified", repo_path="o/r")
-            prev_urls = (Path(d) / "verified.urls").read_text(encoding="utf-8")
+            old_node = Node("vless", f"old-{prefix}", "8.8.8.8", 443, {"uuid": f"{UUID}-old"})
+            write_outputs([old_node], d, prefix=prefix, repo_path="o/r")
+            prev_urls = (Path(d) / f"{prefix}.urls").read_text(encoding="utf-8")
             (Path(d) / "stats.json").write_text(json.dumps({
-                "output_guard": {"verified": {"preserved": True, "preserved_streak": 3}},
+                "output_guard": {prefix: {"preserved": True, "preserved_streak": 3}},
             }), encoding="utf-8")
             args = _args(d, top_n=10, min_retain_ratio=0, global_output=True)
             with patch("main.load_sources", return_value=[source]), \
@@ -189,51 +188,25 @@ class F01CnBlockMergeTests(unittest.TestCase):
                  patch("core.tester.SingBoxTester", FakeTester):
                 asyncio.run(m.run(args))
             stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
-            verified_urls = (Path(d) / "verified.urls").read_text(encoding="utf-8")
+            prefix_urls = (Path(d) / f"{prefix}.urls").read_text(encoding="utf-8")
             global_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
+        return prev_urls, prefix_urls, global_urls, stats
+
+    def test_retry_only_success_keeps_verified_degraded_protection(self):
+        retry_node = Node("vless", "retry-only", "8.8.4.9", 443, {"uuid": UUID})
+        prev_urls, verified_urls, global_urls, stats = self._run_retry_only(
+            retry_node=retry_node, prefix="verified"
+        )
         self.assertEqual(verified_urls, prev_urls)
         self.assertTrue(stats["output_guard"]["verified"]["preserved"])
         self.assertEqual(stats["output_guard"]["verified"]["reason"], "degraded_mode")
         self.assertIn("retry-only", global_urls)
 
     def test_retry_only_plaintext_success_keeps_global_degraded_protection(self):
-        import main as m
-
-        source = Source(url="https://example.com/sub.txt", name="mock-source")
         retry_node = Node("http", "plain-retry", "8.8.4.9", 8080, {})
-        fetch_result = _fetch_result(source, [retry_node])
-
-        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
-            return [fetch_result]
-
-        async def fake_geo_flag_map(nodes):
-            return {}
-
-        class FakeTester:
-            def __init__(self, *args, skip_target_kinds=None, **kwargs):
-                self.skip = set(skip_target_kinds or [])
-
-            async def test_all(self, nodes):
-                if "cn-block" in self.skip:
-                    return [TestResult(node=n, success=True, latency_ms=35, jitter_ms=0,
-                                       speed_kbps=300.0) for n in nodes]
-                return [TestResult(node=n, success=False, error="cn-block:status=403") for n in nodes]
-
-        with tempfile.TemporaryDirectory() as d:
-            old_node = Node("vless", "old-global", "8.8.8.8", 443, {"uuid": f"{UUID}-old"})
-            write_outputs([old_node], d, prefix="global", repo_path="o/r")
-            prev_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
-            (Path(d) / "stats.json").write_text(json.dumps({
-                "output_guard": {"global": {"preserved": True, "preserved_streak": 3}},
-            }), encoding="utf-8")
-            args = _args(d, top_n=10, min_retain_ratio=0, global_output=True)
-            with patch("main.load_sources", return_value=[source]), \
-                 patch("main.fetch_all", fake_fetch_all), \
-                 patch("main.geo_flag_map", fake_geo_flag_map), \
-                 patch("core.tester.SingBoxTester", FakeTester):
-                asyncio.run(m.run(args))
-            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
-            global_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
+        prev_urls, global_urls, _, stats = self._run_retry_only(
+            retry_node=retry_node, prefix="global"
+        )
         self.assertEqual(global_urls, prev_urls)
         self.assertTrue(stats["output_guard"]["global"]["preserved"])
         self.assertEqual(stats["output_guard"]["global"]["reason"], "degraded_mode")
