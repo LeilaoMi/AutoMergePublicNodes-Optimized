@@ -157,8 +157,11 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
         for r in timed_out:
             lines.append(f"  - {r['url']}")
 
-    # 连续 2 次 0 节点的源（建议自动下线）
-    auto_disable = [r for r in rows if r["consecutive_dead"] >= 2]
+    # 连续 2 次 0 节点的源（建议自动下线）；本轮批次总超时的源只是保留了历史计数，不算新失败证据
+    auto_disable = [
+        r for r in rows
+        if r.get("error") != OVERALL_TIMEOUT_ERROR and r["consecutive_dead"] >= 2
+    ]
     if auto_disable:
         lines.append("")
         lines.append("⚠️ 连续 2+ 次 0 节点的源（建议自动下线）:")
@@ -167,7 +170,10 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
 
     disabled_count = 0
     if disable_dead_threshold > 0:
-        dead_urls = {r["url"] for r in rows if r["consecutive_dead"] >= disable_dead_threshold}
+        dead_urls = {
+            r["url"] for r in rows
+            if r.get("error") != OVERALL_TIMEOUT_ERROR and r["consecutive_dead"] >= disable_dead_threshold
+        }
         disabled_count = disable_dead_sources(sources_path, dead_urls)
         lines.append("")
         lines.append(f"自动禁用阈值: {disable_dead_threshold} 次；本次禁用: {disabled_count} 个源")

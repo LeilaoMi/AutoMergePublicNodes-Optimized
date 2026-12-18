@@ -18,6 +18,7 @@ import json
 import os
 import socket
 import sys
+import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -47,25 +48,33 @@ from core.stats import (
 )
 
 
+def url_digest(url: str) -> str:
+    """来源 URL 的稳定摘要（用于跨轮核对来源身份，不暴露 URL 里可能含有的凭据）。"""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
 def source_identity(source) -> str:
     """按源名聚合每源统计；无名源用完整 URL 的稳定摘要（同前缀不同后缀不合并，也不暴露凭据）。"""
     if source.name:
         return source.name
-    return "url:" + hashlib.sha256(source.url.encode("utf-8")).hexdigest()[:16]
+    return "url:" + url_digest(source.url)
 
 
 def write_stats_json(output_dir: str, stats: dict) -> None:
-    """原子写入 stats.json（先写同目录临时文件再替换），中断时保留上一份完整历史。"""
+    """原子写入 stats.json（同目录独占临时文件再替换），中断时保留上一份完整历史。"""
     try:
         path = confine_path(output_dir) / "stats.json"
     except UnsafePathError:
         # 与 load_source_dead_counts 一致：--output-dir 允许指向工作目录/临时目录之外的可写目录，
         # 退回只允许写入该目录的直接子文件，仍拒绝 .. 与符号链接逃逸。
         path = confine_child_file(output_dir, "stats.json")
-    tmp = path.with_name(f"{path.name}.tmp")
+    # mkstemp 以 O_EXCL 独占创建随机名临时文件：不能被预置的同名符号链接/文件劫持
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(stats, f, ensure_ascii=False, indent=2)
+        os.chmod(tmp, 0o644)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -325,7 +334,8 @@ async def run(args):
     scoring_rules_path = getattr(args, "scoring_rules", "config/scoring.yaml")
     scoring_config = load_scoring_config(scoring_rules_path)
     protocol_rates, source_rates = load_historical_pass_rates(args.output_dir)
-    previous_source_dead = load_source_dead_counts(args.output_dir)
+    current_digests = {source_identity(s): url_digest(s.url) for s in sources}
+    previous_source_dead = load_source_dead_counts(args.output_dir, current_digests)
     if len(enabled_sources) != len(sources):
         print(f"[1/6] 加载 {len(sources)} 个订阅源（启用 {len(enabled_sources)} 个）")
     else:
@@ -353,11 +363,13 @@ async def run(args):
     proto_count: dict[str, int] = {}
     source_nodes: dict[str, int] = {}
     source_dead_counts: dict[str, int] = {}
+    source_fetch_errors: dict[str, str] = {}
     # 跟踪每个节点来自哪个 source（用于 per-source 通过率统计）
     node_source_map: dict[str, str] = {}  # fingerprint -> source_name
     for r in fr_list:
         src_name = source_identity(r.source)
         source_nodes[src_name] = source_nodes.get(src_name, 0) + len(r.nodes)
+        source_fetch_errors[src_name] = str(getattr(r, "error", "") or "")
         if not r.success or len(r.nodes) == 0:
             if getattr(r, "error", "") == OVERALL_TIMEOUT_ERROR:
                 # 批次总超时不是源自身的失败证据：保留上次连续死亡计数，不推进停用
@@ -834,7 +846,13 @@ async def run(args):
         if src_name not in src_pass:
             src_pass[src_name] = {"pass": 0, "fail": 0}
         src_pass[src_name]["pass" if r.success else "fail"] += 1
-    source_scores = build_source_scores(source_nodes, src_pass, source_dead_counts)
+    source_scores = build_source_scores(
+        source_nodes,
+        src_pass,
+        source_dead_counts,
+        source_digests=current_digests,
+        source_fetch_errors=source_fetch_errors,
+    )
 
     stats = {
         "version": __version__,

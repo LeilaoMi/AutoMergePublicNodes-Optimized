@@ -21,11 +21,16 @@ def build_source_scores(
     source_nodes: dict[str, int],
     source_pass_rate: dict[str, dict[str, int]],
     source_dead_counts: dict[str, int] | None = None,
+    source_digests: dict[str, str] | None = None,
+    source_fetch_errors: dict[str, str] | None = None,
 ) -> dict[str, dict[str, object]]:
     """Build stable source quality scores for reporting and weighted sampling.
 
     score roughly means: historical real-test quality, with small confidence bonus
     for sources that produced enough nodes and penalty for consecutive dead runs.
+
+    source_digests 记录每个来源当前 URL 的摘要（跨轮继承失败计数前核对身份），
+    source_fetch_errors 记录本轮抓取错误（批次总超时不算源自身失败证据）。
     """
     source_dead_counts = source_dead_counts or {}
     names = set(source_nodes) | set(source_pass_rate) | set(source_dead_counts)
@@ -51,7 +56,7 @@ def build_source_scores(
             recommendation = "prefer"
         else:
             recommendation = "observe"
-        scores[name] = {
+        entry: dict[str, object] = {
             "score": round(score, 3),
             "pass_rate": round(pass_rate, 3) if pass_rate is not None else None,
             "smoothed_pass_rate": round(smoothed_rate, 3),
@@ -62,6 +67,11 @@ def build_source_scores(
             "consecutive_dead": consecutive_dead,
             "recommendation": recommendation,
         }
+        if source_digests is not None:
+            entry["url_digest"] = source_digests.get(name, "")
+        if source_fetch_errors is not None:
+            entry["last_fetch_error"] = source_fetch_errors.get(name, "")
+        scores[name] = entry
     return scores
 
 
@@ -93,8 +103,15 @@ def load_historical_pass_rates(output_dir: str) -> tuple[dict[str, float], dict[
     return protocol_rates, source_rates
 
 
-def load_source_dead_counts(output_dir: str) -> dict[str, int]:
-    """读取上一轮 stats.json 中各来源的连续死亡次数，供本轮 +1 继承。"""
+def load_source_dead_counts(
+    output_dir: str,
+    current_digests: dict[str, str] | None = None,
+) -> dict[str, int]:
+    """读取上一轮 stats.json 中各来源的连续死亡次数，供本轮 +1 继承。
+
+    传入 current_digests（来源身份 -> 当前 URL 摘要）时，仅继承 URL 身份与当前来源
+    一致的历史计数：同名但已换 URL 的来源或缺少身份信息的旧历史都从头计数。
+    """
     try:
         stats_path = confine_path(Path(output_dir) / "stats.json", must_exist=True)
     except UnsafePathError:
@@ -117,10 +134,16 @@ def load_source_dead_counts(output_dir: str) -> dict[str, int]:
     for name, data in scores.items():
         if not isinstance(data, dict):
             continue
+        key = str(name)
+        if current_digests is not None and key in current_digests:
+            stored = data.get("url_digest")
+            if not isinstance(stored, str) or stored != current_digests[key]:
+                # 同名换过 URL 或旧历史没有身份信息：不能把另一条来源的失败计数带过来
+                continue
         try:
-            counts[str(name)] = int(data.get("consecutive_dead", 0) or 0)
+            counts[key] = int(data.get("consecutive_dead", 0) or 0)
         except (TypeError, ValueError):
-            counts[str(name)] = 0
+            counts[key] = 0
     return counts
 
 

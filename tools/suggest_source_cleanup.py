@@ -7,12 +7,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import yaml
+
+from core.fetcher import OVERALL_TIMEOUT_ERROR
 
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -69,6 +74,11 @@ def build_cleanup_suggestions(
             consecutive_dead = score_dead
         else:
             consecutive_dead = audit_dead
+        # 本轮批次总超时只是保留历史计数，不是新的失败证据；最新 stats 优先，其次看审计行的 error
+        if "last_fetch_error" in score_data:
+            timed_out = score_data.get("last_fetch_error") == OVERALL_TIMEOUT_ERROR
+        else:
+            timed_out = audit_data.get("error") == OVERALL_TIMEOUT_ERROR
         row = {
             "name": name,
             "url": audit_data.get("url", ""),
@@ -80,7 +90,10 @@ def build_cleanup_suggestions(
             "consecutive_dead": consecutive_dead,
             "reason": "",
         }
-        if consecutive_dead >= disable_dead_threshold or rec == "disable-candidate":
+        if timed_out:
+            row["reason"] = "本轮批次总超时（保留历史计数，不建议停用）"
+            observe.append(row)
+        elif consecutive_dead >= disable_dead_threshold or rec == "disable-candidate":
             row["reason"] = f"连续死亡次数 >= {disable_dead_threshold}"
             disable.append(row)
         elif rec == "downweight" or (tested >= min_tested and score < 0.25):
