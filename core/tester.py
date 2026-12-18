@@ -307,6 +307,11 @@ class SingBoxTester:
         if verified_ip and verified_ip != node.server:
             # 防 DNS rebinding：只把已验证 IP 交给 sing-box，SNI/Host 由 pin_node_to 保留
             outbound_node = pin_node_to(node, verified_ip)
+            if outbound_node.server != verified_ip:
+                # 无 TLS gRPC 无法在保留 authority 的同时钉拨号 IP；交还 sing-box 只会按域名重新解析
+                result.error = "ssrf:unpinned-no-tls-grpc"
+                result.error_detail = build_error_detail(result.error)
+                return result
         config = build_singbox_config(outbound_node, port)
         if config is None:
             raw_tp = node.raw.get("transport")

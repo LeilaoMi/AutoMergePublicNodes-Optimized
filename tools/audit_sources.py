@@ -99,22 +99,24 @@ def _main_override_eligible(data: dict[str, object], stats_time: str, prev_audit
     return data.get("last_fetch_error") != OVERALL_TIMEOUT_ERROR
 
 
-def load_main_dead_overrides(output: str, prev_audit_time: str) -> dict[str, int]:
-    """读取上一份审计之后主流程对同一 URL 的最新决定性观测（URL 摘要 -> consecutive_dead）。
+def load_main_reset_digests(output: str, prev_audit_time: str) -> set[str]:
+    """读取上一份审计之后主流程确认成功（consecutive_dead == 0）的 URL 摘要。
 
-    - 新 stats 带 `last_observed_at`：仅当该时间晚于上一份审计时间时采用（成功为 0，失败为其累计计数）；
+    只让主流程的成功截断上一份审计的失败链；主流程自己的失败计数不并入审计计数，
+    自动停用的连续计数仍只从上一份审计的基线累加。
+    - 新 stats 带 `last_observed_at`：仅当该时间晚于上一份审计时间时采用；
     - 旧 stats 无观测时间：退回比较 stats.timestamp，且排除批次总超时（无新证据）。
     """
     if not prev_audit_time:
-        return {}
+        return set()
     stats = _read_json_file(str(Path(output).with_name("stats.json")))
     if stats is None:
-        return {}
+        return set()
     scores = stats.get("source_scores")
     if not isinstance(scores, dict):
-        return {}
+        return set()
     stats_time = str(stats.get("timestamp") or "").strip()
-    overrides: dict[str, int] = {}
+    resets: set[str] = set()
     for data in scores.values():
         if not isinstance(data, dict):
             continue
@@ -122,10 +124,12 @@ def load_main_dead_overrides(output: str, prev_audit_time: str) -> dict[str, int
         if not digest or not _main_override_eligible(data, stats_time, prev_audit_time):
             continue
         try:
-            overrides[digest] = int(data.get("consecutive_dead", 0) or 0)
+            dead = int(data.get("consecutive_dead", 0) or 0)
         except (TypeError, ValueError):
-            overrides[digest] = 0
-    return overrides
+            continue
+        if dead == 0:
+            resets.add(digest)
+    return resets
 
 
 def disable_dead_sources(sources_path: str, dead_urls: set[str]) -> int:
@@ -156,7 +160,7 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     # 加载上次审计历史
     prev_dead = load_previous_audit(output)
     prev_audit_time = load_previous_audit_time(output)
-    main_dead_overrides = load_main_dead_overrides(output, prev_audit_time)
+    main_reset_digests = load_main_reset_digests(output, prev_audit_time)
 
     print("\n开始抓取...")
     start = time.time()
@@ -170,10 +174,9 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
         is_dead = not r.success or len(r.nodes) == 0
         prev_count = prev_dead.get(r.source.url.strip(), 0)
         digest = url_digest(r.source.url)
-        if digest in main_dead_overrides:
-            # 上一份审计之后主流程对同一 URL 有更新的决定性观测（成功即 0）：以它为计数起点，
-            # 避免把成功之前的旧审计失败链累加到成功之后
-            prev_count = main_dead_overrides[digest]
+        if digest in main_reset_digests:
+            # 上一份审计之后主流程确认成功：成功之前的旧审计失败链不再累加
+            prev_count = 0
         if r.error == OVERALL_TIMEOUT_ERROR:
             # 批次总超时不是源自身的失败证据：保留上次计数，不推进自动停用
             consecutive = prev_count

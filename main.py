@@ -597,14 +597,15 @@ async def run(args):
         stage_durations["real_test"] = 0.0
         stage_start = time.time()
 
-    # 明文 HTTP/SOCKS 不进入 verified/global（all.* 仍保留完整池）
-    plaintext_dropped = 0
+    # 明文 HTTP/SOCKS 不进入 verified/global（all.* 仍保留完整池）；按唯一节点累计，
+    # 避免同一节点在真测通过集与降级 TCP 集里各计一次
+    plaintext_dropped_fps: set[str] = set()
     if scored_valid:
-        plaintext_dropped = sum(1 for t in scored_valid if is_plaintext_proxy(t[0]))
+        plaintext_dropped_fps.update(t[0].fingerprint() for t in scored_valid if is_plaintext_proxy(t[0]))
         scored_valid = [t for t in scored_valid if not is_plaintext_proxy(t[0])]
         valid = [v for v in valid if not is_plaintext_proxy(v[0])]
     elif valid:
-        plaintext_dropped = sum(1 for n, _, _ in valid if is_plaintext_proxy(n))
+        plaintext_dropped_fps.update(n.fingerprint() for n, _, _ in valid if is_plaintext_proxy(n))
         valid = [v for v in valid if not is_plaintext_proxy(v[0])]
     if args.real_test and nodes:
         # 剔除明文代理后重新判定通过状态：若唯一通过的是明文 HTTP/SOCKS，两个输出都按
@@ -623,7 +624,7 @@ async def run(args):
             [(n, tcp_latency.get(n.fingerprint(), 0), 0.0) for n in nodes],
             key=lambda x: x[1],
         )
-        plaintext_dropped += sum(1 for n, _, _ in tcp_valid if is_plaintext_proxy(n))
+        plaintext_dropped_fps.update(n.fingerprint() for n, _, _ in tcp_valid if is_plaintext_proxy(n))
         valid = [v for v in tcp_valid if not is_plaintext_proxy(v[0])]
         print(f"[5/6] TCP 模式: {len(valid)} 节点")
     elif global_real_test_passed:
@@ -648,11 +649,12 @@ async def run(args):
             [(n, tcp_latency.get(n.fingerprint(), 0), 0.0) for n in nodes],
             key=lambda x: x[1],
         )
-        plaintext_dropped += sum(1 for n, _, _ in tcp_valid if is_plaintext_proxy(n))
+        plaintext_dropped_fps.update(n.fingerprint() for n, _, _ in tcp_valid if is_plaintext_proxy(n))
         valid = [v for v in tcp_valid if not is_plaintext_proxy(v[0])]
         degraded_mode = True
         verified_degraded_mode = True
         print(f"      降级输出 {len(valid)} 个 TCP 可达节点 (未经真测验证)")
+    plaintext_dropped = len(plaintext_dropped_fps)
     verified_degraded = degraded_mode or verified_degraded_mode
     if plaintext_dropped:
         print(f"      剔除明文 HTTP/SOCKS 代理: {plaintext_dropped} 个")

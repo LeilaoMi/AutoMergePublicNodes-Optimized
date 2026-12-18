@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import yaml
 
 from core.fetcher import OVERALL_TIMEOUT_ERROR
-from core.stats import url_digest
+from core.stats import derived_source_identity, url_digest
 
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -117,6 +117,11 @@ def build_cleanup_suggestions(
             consecutive_dead = audit_dead
             rec = "observe"
             timed_out = audit_timed_out
+        elif audit_is_newer and audit_data and audit_timed_out:
+            # 更新的是审计报告但本轮整体超时：采用审计保留的计数并只按超时观察，不回退到旧 stats
+            consecutive_dead = audit_dead
+            rec = "observe"
+            timed_out = True
         elif audit_is_newer and audit_data and not audit_timed_out:
             # 更新的是审计报告：不让旧 stats 的失败计数停用审计已确认恢复的源
             consecutive_dead = audit_dead
@@ -295,14 +300,23 @@ def _disable_sources_data(data: dict[str, Any], disable_targets: Mapping[str, st
     for entry in data.get("sources", []):
         if not isinstance(entry, dict) or not entry.get("enabled", True):
             continue
+        current_url = str(entry.get("url") or "")
         name = entry.get("name")
-        if not isinstance(name, str) or name not in disable_targets:
+        if isinstance(name, str) and name:
+            target_key = name
+        elif name:
             continue
-        expected_url = disable_targets[name]
+        elif current_url:
+            # 无名源在 stats 里以派生标识聚合：建议与配置条目用同一派生键匹配
+            target_key = derived_source_identity(current_url)
+        else:
+            continue
+        if target_key not in disable_targets:
+            continue
+        expected_url = disable_targets[target_key]
         # 建议生成时绑定的 URL 必须与当前配置一致：同名条目若已换过 URL，旧建议不能落盘
         if not expected_url:
             continue
-        current_url = str(entry.get("url") or "")
         if expected_url.startswith(_DIGEST_BINDING_PREFIX):
             expected_digest = expected_url[len(_DIGEST_BINDING_PREFIX):]
             if not expected_digest or url_digest(current_url) != expected_digest:

@@ -313,12 +313,14 @@ class F02ConsecutiveDeadTests(unittest.TestCase):
 
 class F03UniqueTagTests(unittest.TestCase):
     def test_prepare_nodes_disambiguates_suffix_collisions_and_reserved_names(self):
-        names = ["A", "A", "A#1", "direct", "proxy", "♻️ Auto", "🚀 Proxy", "🇭🇰 香港", "其他"]
+        names = ["A", "A", "A#1", "direct", "proxy", "♻️ Auto", "🚀 Proxy", "🇭🇰 香港", "其他",
+                 "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE"]
         nodes = [Node("vless", name, f"1.1.1.{i + 1}", 443, {"uuid": f"{UUID}-{i}"}) for i, name in enumerate(names)]
         prepared = _prepare_nodes(nodes)
         tags = [n.tag for n in prepared]
         self.assertEqual(len(tags), len(set(tags)))
-        reserved = {"direct", "proxy", "♻️ Auto", "🚀 Proxy", "🇭🇰 香港", "其他"}
+        reserved = {"direct", "proxy", "♻️ Auto", "🚀 Proxy", "🇭🇰 香港", "其他",
+                    "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "PASS-RULE"}
         self.assertFalse(set(tags) & reserved)
 
     def test_generated_outputs_with_colliding_names_pass_real_clients(self):
@@ -326,7 +328,8 @@ class F03UniqueTagTests(unittest.TestCase):
         mh = _find_client_bin("MIHOMO_BIN", "mihomo")
         if not sb or not mh:
             self.skipTest("sing-box/mihomo binary not found")
-        names = ["A", "A", "A#1", "direct", "🚀 Proxy", "🇭🇰 香港", "🇭🇰 香港-2"]
+        names = ["A", "A", "A#1", "direct", "DIRECT", "REJECT", "PASS-RULE",
+                 "🚀 Proxy", "🇭🇰 香港", "🇭🇰 香港-2"]
         nodes = [Node("vless", name, f"93.184.216.{i + 1}", 443, {"uuid": f"{UUID}-{i}"}) for i, name in enumerate(names)]
         with tempfile.TemporaryDirectory() as d:
             write_outputs(nodes, d, prefix="t", repo_path="o/r")
@@ -453,9 +456,16 @@ class F04PinVerifiedIpTests(unittest.TestCase):
 
         tester = SingBoxTester(sb_path=__file__, verified_ips={plain.fingerprint(): "93.184.216.34"})
         with patch("core.tester.build_singbox_config", fake_build_config):
-            asyncio.run(tester.test_one(plain))
+            plain_result = asyncio.run(tester.test_one(plain))
+        self.assertEqual(captured, [])
+        self.assertEqual(plain_result.error, "ssrf:unpinned-no-tls-grpc")
+
+        tls_tester = SingBoxTester(sb_path=__file__, verified_ips={tls_node.fingerprint(): "93.184.216.34"})
+        with patch("core.tester.build_singbox_config", fake_build_config):
+            asyncio.run(tls_tester.test_one(tls_node))
         self.assertEqual(len(captured), 1)
-        self.assertEqual(captured[0].server, "node.example")
+        self.assertEqual(captured[0].server, "93.184.216.34")
+        self.assertEqual(captured[0].raw["tls"]["server_name"], "grpc.example")
 
 
 class F05F12FlagPrefixTests(unittest.TestCase):
@@ -1397,6 +1407,133 @@ class Round8ReviewFixesTests(unittest.TestCase):
             args = _args(d, real_test=False, global_output=False, all_output_mode="light")
             with patch("main.load_sources", return_value=[s1, s2]), self.assertRaises(ValueError):
                 asyncio.run(m.run(args))
+
+
+class Round9ReviewFixesTests(unittest.TestCase):
+    def test_cleanup_newer_audit_timeout_uses_audit_count_and_observe(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same4.example/sub"
+        stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {"same4": {
+            "score": 0.5, "recommendation": "observe", "tested": 3,
+            "consecutive_dead": 2, "last_fetch_error": "timeout",
+            "url_digest": url_digest(url), "last_observed_at": "2020-01-01 05:30:00",
+        }}}
+        audit = {"generated_at_utc": "2020-01-01 06:30:00", "sources": [{
+            "name": "same4", "url": url, "consecutive_dead": 0,
+            "nodes": 0, "ok": False, "error": "overall-timeout",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit, disable_dead_threshold=2)
+        self.assertEqual(suggestions["disable"], [])
+        row = next(r for r in suggestions["observe"] if r["name"] == "same4")
+        self.assertEqual(row["consecutive_dead"], 0)
+        self.assertIn("总超时", row["reason"])
+
+    def test_audit_main_failures_do_not_raise_autodisable_baseline(self):
+        from core.stats import url_digest
+        from tools.audit_sources import audit
+
+        url = "https://main-only.example/sub"
+
+        async def fail_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=s, success=False, error="timeout") for s in sources]
+
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": url, "name": "sameE", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            out = Path(d) / "source_audit.json"
+            out.write_text(json.dumps({
+                "generated_at_utc": "2020-01-01 04:00:00",
+                "sources": [{"name": "sameE", "url": url, "consecutive_dead": 0,
+                             "nodes": 12, "ok": True, "error": ""}],
+            }), encoding="utf-8")
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "timestamp": "2020-01-01 06:00:00",
+                "source_scores": {"sameE": {
+                    "consecutive_dead": 19, "last_observed_at": "2020-01-01 06:00:00",
+                    "last_fetch_error": "timeout", "url_digest": url_digest(url),
+                }},
+            }), encoding="utf-8")
+            with patch("tools.audit_sources.fetch_all", fail_all):
+                asyncio.run(audit(str(src), str(out), disable_dead_threshold=20))
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertEqual(payload["sources"][0]["consecutive_dead"], 1)
+        self.assertTrue(config["sources"][0].get("enabled", True))
+
+    def test_cleanup_nameless_source_disable_binding(self):
+        from core.stats import derived_source_identity, url_digest
+        from tools.suggest_source_cleanup import (
+            apply_disable_suggestions,
+            build_cleanup_suggestions,
+            build_disable_patch_preview,
+            select_disable_targets,
+        )
+
+        url = "https://unnamed-dead.example/sub"
+        key = derived_source_identity(url)
+        stats = {"timestamp": "2020-01-01 06:00:00", "source_scores": {key: {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "last_fetch_error": "timeout",
+            "url_digest": url_digest(url),
+        }}}
+        rows = build_cleanup_suggestions(stats, {"sources": []}, disable_dead_threshold=2)["disable"]
+        self.assertEqual([r["name"] for r in rows], [key])
+        targets = select_disable_targets(rows)
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": url, "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            preview = yaml.safe_load(build_disable_patch_preview(str(src), targets))
+            self.assertEqual(preview["changed"], 1)
+            self.assertEqual(apply_disable_suggestions(str(src), targets), 1)
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertFalse(config["sources"][0]["enabled"])
+
+        # URL 已更换时摘要绑定不能命中
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(yaml.safe_dump({"sources": [
+                {"url": "https://changed.example/sub", "kind": "url", "enabled": True}
+            ]}, sort_keys=False), encoding="utf-8")
+            self.assertEqual(apply_disable_suggestions(str(src), targets), 0)
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertTrue(config["sources"][0]["enabled"])
+
+    def test_main_plaintext_dropped_counts_unique_nodes(self):
+        import main as m
+
+        plain = Node("http", "plain-only", "93.184.216.40", 8080, {})
+        source = Source(url="https://plain.example/sub", name="plain-src")
+        fetched = FetchResult(source=source, success=True, nodes=[plain])
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [fetched]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        class FakeTester:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def test_all(self, nodes):
+                return [TestResult(node=n, success=True, latency_ms=50, jitter_ms=0, speed_kbps=100)
+                        for n in nodes]
+
+        with tempfile.TemporaryDirectory() as d:
+            args = _args(d, real_test=True, global_output=True, all_output_mode="light")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map), \
+                 patch("core.tester.SingBoxTester", FakeTester):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        self.assertEqual(stats["nodes_plaintext_dropped"], 1)
 
 
 if __name__ == "__main__":
