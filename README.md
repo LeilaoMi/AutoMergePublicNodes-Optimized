@@ -141,7 +141,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 | 因子 | 权重 | 说明 |
 |---|---:|---|
 | 延迟 | 25 | 真测延迟 |
-| 来源历史 | 20 | 订阅源历史通过率（带平滑的上一轮 stats） |
+| 来源历史 | 20 | 上一轮 `stats.json` 的来源综合评分 `source_scores[name].score`（平滑通过率按测试量置信度加权 + 解析节点奖励 − 连续死亡惩罚）；缺少来源评分时回退到平滑通过率 |
 | 抖动 | 15 | 同一节点多次采样的波动 |
 | 协议历史 | 15 | 协议历史通过率（带平滑） |
 | TCP | 10 | TCP 预筛延迟 |
