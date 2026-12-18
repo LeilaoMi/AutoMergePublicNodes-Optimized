@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12-blue)](requirements.txt)
 [![节点更新](https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized/actions/workflows/update.yml/badge.svg)](https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized/actions/workflows/update.yml)
 
-定时从公开订阅源收集节点，用 sing-box 逐个做真实代理连接测试，再用海内探针检查能否连上，最后输出可直接导入客户端的订阅（Clash / mihomo、v2rayN、sing-box 1.14+ 等）。cron 设为每 6 小时一次，但 GitHub Actions 定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。
+定时从公开订阅源收集节点，用 sing-box 逐个做真实代理连接测试，再用海内探针检查能否连上，最后输出可直接导入客户端的订阅（Clash / mihomo、v2rayN、sing-box 1.12+ 等）。cron 设为每 6 小时一次，但 GitHub Actions 定时调度存在平台延迟，实测中位间隔约 13 小时，通常每天更新 1 到 2 次。
 
 > 仅供学习研究。公开节点来源不明、随时失效，可能记录流量，请勿用于登录重要账号或传输敏感信息，并自行评估合规风险。
 
@@ -18,7 +18,7 @@
 | 海外，或 verified 不够用 | `global` | 海外真测通过即可（含跳过百度复测通过的节点），默认最多 300 个，按综合评分排序。不保证海内能连上 |
 | 想自己测 | `all`（在 `data` 分支） | 去重后的全量候选池（规模随来源波动，数万级），**未经测试** |
 
-每个档位都有四种格式：`.yaml`（Clash / mihomo）、`.txt`（Base64，v2rayN / v2rayNG / Shadowrocket）、`.json`（sing-box 1.14+ / Karing）、`.urls`（明文链接，每行一个）。发布前会过一遍真实客户端校验：`sing-box check` + `run` 启动冒烟与 `mihomo -t`（CI 固定 sing-box v1.14.9、mihomo v1.19.35）。低于 1.14 的 sing-box / Karing 无法导入 `.json`，请改用 `.yaml` 或 `.txt`。
+每个档位都有四种格式：`.yaml`（Clash / mihomo）、`.txt`（Base64，v2rayN / v2rayNG / Shadowrocket）、`.json`（sing-box 1.12+ / Karing）、`.urls`（明文链接，每行一个）。发布前会过一遍真实客户端校验：`sing-box check` + `run` 启动冒烟与 `mihomo -t`（CI 固定 sing-box v1.14.9、mihomo v1.19.35）。低于 1.12 的 sing-box 内核无法导入 `.json`，请改用 `.yaml` 或 `.txt`。
 
 ### 订阅地址
 
@@ -209,7 +209,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 git clone https://github.com/LeilaoMi/AutoMergePublicNodes-Optimized.git
 cd AutoMergePublicNodes-Optimized
 pip install -r requirements.txt   # 依赖按哈希锁定，面向 Python 3.12 / Linux x86_64
-# 把 sing-box（1.14+，CI 固定 v1.14.9）可执行文件放到仓库根目录，然后：
+# 把 sing-box（1.12+，CI 固定 v1.14.9）可执行文件放到仓库根目录，然后：
 python main.py --top-n 100 --test-limit 500
 ```
 
@@ -295,7 +295,7 @@ core/
   _fingerprint_test.py  抗识别评分
   globalping.py      海内 TCP 检查与缓存
   geo.py             IP 归属地（ip-api.com，带缓存）
-  generator.py       生成各格式订阅（Clash/mihomo、sing-box 1.14+、Base64、.urls、分块/协议/地区）
+  generator.py       生成各格式订阅（Clash/mihomo、sing-box 1.12+、Base64、.urls、分块/协议/地区）
   stats.py           来源评分、趋势、稳定性
   discovery.py       新源发现的判定链（信誉 / 白名单 / 净增量 / 容量）
   report.py / readme_updater.py  健康报告、更新 README 状态区

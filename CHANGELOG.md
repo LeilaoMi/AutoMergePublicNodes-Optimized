@@ -59,7 +59,7 @@
 
 ## 2026-12-16 导出与校验大修
 
-- `.json` 改为 sing-box 1.14 新格式（#52）：`urltest`、`interval: "600s"`、`dns.servers[{type:"https",...}]`、`dns.final`、`route.default_domain_resolver`，移除旧版无法加载的配置；跳过 sing-box 不支持的 SSR，selector / 分组只引用实际输出的 outbound。
+- `.json` 改为 sing-box 1.12+ 新格式（#52，CI 固定 v1.14.9 校验）：`urltest`、`interval: "600s"`、`dns.servers[{type:"https",...}]`、`dns.final`、`route.default_domain_resolver`，移除旧版无法加载的配置；跳过 sing-box 不支持的 SSR，selector / 分组只引用实际输出的 outbound。
 - `.yaml`（mihomo）：`skip-cert-verify` 只在上游显式 insecure 时输出，YAML 对 `08`/`09` 等会被 go-yaml 误读的字符串强制加引号（#52）。
 - `.urls`：IPv6 加方括号，凭据 / 路径 / 查询参数使用 RFC3986 编码（#52）。
 - 解析与生成统一 schema 收窄（#52）：vmess 未知 cipher、非法 VLESS flow、SS 未知 method 或非法 2022 密钥、hysteria2 有 obfs 缺密码、REALITY 公钥 / short-id 非法、空 server / 非法端口等节点被过滤。

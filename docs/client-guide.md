@@ -76,7 +76,7 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/main/o
 
 说明：
 
-- `.json` 是 sing-box 1.14+ 配置结构，已带 selector / urltest / DNS / route（低于 1.14 的内核无法导入）。
+- `.json` 是 sing-box 1.12+ 配置结构，已带 selector / urltest / DNS / route（低于 1.12 的内核无法导入；CI 用 v1.14.9 校验）。
 - Karing 如果导入失败，可以改用 `.txt` 或 `.yaml` 后通过订阅转换。
 
 ---
@@ -135,7 +135,7 @@ python tools/local_filter.py --input output/all.txt --output-mode light --top-n 
 
 1. 更新订阅是否成功。
 2. 系统时间是否正确。
-3. 客户端内核是否支持 VLESS / Reality / Hysteria2 / TUIC / AnyTLS；导入 `.json` 需要 sing-box 1.14 或更新的内核。
+3. 客户端内核是否支持 VLESS / Reality / Hysteria2 / TUIC / AnyTLS；导入 `.json` 需要 sing-box 1.12 或更新的内核。
 4. 尝试 `global.yaml`。
 5. 运行 `tools/local_filter.py` 做本地筛选。
 
