@@ -122,7 +122,7 @@
 </div>
 
 <script type="module">
-import { classifySource } from "./exporter.js";
+import { classifySource, isDeadCandidate } from "./exporter.js";
 const REPO = "LeilaoMi/AutoMergePublicNodes-Optimized";
 const AUDIT_SOURCES = [
   `https://cdn.jsdelivr.net/gh/${REPO}@main/output/source_audit.json`,
@@ -153,7 +153,7 @@ function renderMetrics(data) {
   const healthy = data.healthy;
   const broken = data.broken;
   const totalNodes = (data.sources || []).reduce((a, s) => a + (s.nodes || 0), 0);
-  const dead = (data.sources || []).filter(s => (s.consecutive_dead || 0) >= 3).length;
+  const dead = (data.sources || []).filter(isDeadCandidate).length;
   const metrics = [
     { num: total, label: "订阅源总数" },
     { num: healthy, label: "健康源" },
@@ -197,7 +197,7 @@ function applyFilter() {
 }
 
 function renderDeadPanel() {
-  const dead = allSources.filter(s => (s.consecutive_dead || 0) >= 3);
+  const dead = allSources.filter(isDeadCandidate);
   if (!dead.length) {
     $("deadPanel").classList.add("hidden");
     return;
@@ -252,7 +252,7 @@ $("statusFilter").onchange = applyFilter;
 $("sortBy").onchange = applyFilter;
 
 $("btnExportDead").onclick = async () => {
-  const dead = allSources.filter(s => (s.consecutive_dead || 0) >= 3);
+  const dead = allSources.filter(isDeadCandidate);
   const names = dead.map(s => s.name).join("\n");
   if (!names) { setStatus("warn", "当前没有连续死亡 ≥3 的源。"); return; }
   await navigator.clipboard.writeText(names);

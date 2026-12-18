@@ -585,3 +585,8 @@ export function classifySource(source) {
   if (source.consecutive_dead >= 3) return "dead";
   return "dying";
 }
+
+// 批次总超时（overall-timeout）只是保留历史计数，不是新增失败证据，不进入禁用建议
+export function isDeadCandidate(source) {
+  return (source.consecutive_dead || 0) >= 3 && source.error !== "overall-timeout";
+}

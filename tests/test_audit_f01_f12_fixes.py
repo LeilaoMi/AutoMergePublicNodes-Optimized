@@ -775,7 +775,7 @@ class Round5ReviewFixesTests(unittest.TestCase):
             "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
             "consecutive_dead": 2, "last_fetch_error": "overall-timeout",
         }}}
-        audit = {"sources": [{"name": "slow", "url": "https://slow.example/sub", "error": "",
+        audit = {"sources": [{"name": "slow", "url": "https://slow.example/sub", "error": "overall-timeout",
                                "consecutive_dead": 2, "nodes": 0}]}
         suggestions = build_cleanup_suggestions(stats, audit)
         self.assertEqual(suggestions["disable"], [])
@@ -846,6 +846,83 @@ class Round5ReviewFixesTests(unittest.TestCase):
             self.assertEqual(victim.read_text(encoding="utf-8"), "KEEP")
             self.assertEqual(json.loads((Path(d) / "stats.json").read_text(encoding="utf-8")), {"source_scores": {}})
             self.assertEqual([p.name for p in Path(d).glob(".stats.json.*.tmp")], [])
+
+
+class Round6ReviewFixesTests(unittest.TestCase):
+    def test_pin_ws_empty_host_list_restores_default_host(self):
+        from core.tester import pin_node_to
+
+        node = Node("vless", "ws-empty-host", "node.example", 443, {
+            "uuid": UUID,
+            "tls": {"enabled": True, "server_name": "node.example"},
+            "transport": {"type": "ws", "path": "/ws", "headers": {"Host": []}},
+        })
+        pinned = pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.raw["transport"]["headers"]["Host"], "node.example:443")
+
+        blank = Node("vless", "ws-blank-host", "node.example", 443, {
+            "uuid": UUID,
+            "transport": {"type": "ws", "path": "/ws", "headers": {"host": ["", "  "]}},
+        })
+        headers = pin_node_to(blank, "93.184.216.34").raw["transport"]["headers"]
+        self.assertEqual(headers.get("Host"), "node.example:443")
+        self.assertNotIn("host", headers)
+
+        explicit = Node("vless", "ws-list-host", "node.example", 443, {
+            "uuid": UUID,
+            "transport": {"type": "ws", "path": "/ws", "headers": {"host": ["cdn.example.com"]}},
+        })
+        headers = pin_node_to(explicit, "93.184.216.34").raw["transport"]["headers"]
+        self.assertEqual(headers.get("host"), ["cdn.example.com"])
+        self.assertNotIn("Host", headers)
+
+    def test_source_scores_overall_timeout_keeps_count_but_observe(self):
+        scores = build_source_scores(
+            {"slow": 0}, {}, {"slow": 2},
+            source_digests={"slow": "d"},
+            source_fetch_errors={"slow": "overall-timeout"},
+        )
+        self.assertEqual(scores["slow"]["consecutive_dead"], 2)
+        self.assertEqual(scores["slow"]["recommendation"], "observe")
+        plain = build_source_scores(
+            {"dead": 0}, {}, {"dead": 2},
+            source_digests={"dead": "d"},
+            source_fetch_errors={"dead": "timeout"},
+        )
+        self.assertEqual(plain["dead"]["recommendation"], "disable-candidate")
+
+    def test_cleanup_ignores_stale_stats_for_same_name_new_url(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"source_scores": {"same": {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "url_digest": url_digest("https://old.example/sub"),
+        }}}
+        audit = {"sources": [{
+            "name": "same", "url": "https://new.example/sub", "consecutive_dead": 0,
+            "nodes": 12, "ok": True, "error": "",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual(suggestions["disable"], [])
+
+    def test_cleanup_keeps_audit_failure_evidence_when_main_timed_out(self):
+        from core.stats import url_digest
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        url = "https://same.example/sub"
+        stats = {"source_scores": {"same": {
+            "score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+            "consecutive_dead": 2, "last_fetch_error": "overall-timeout",
+            "url_digest": url_digest(url),
+        }}}
+        audit = {"sources": [{
+            "name": "same", "url": url, "consecutive_dead": 3, "nodes": 0,
+            "ok": False, "error": "timeout",
+        }]}
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual([r["name"] for r in suggestions["disable"]], ["same"])
+        self.assertEqual(suggestions["disable"][0]["consecutive_dead"], 3)
 
 
 class StatsAtomicWriteTests(unittest.TestCase):

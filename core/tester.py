@@ -122,6 +122,12 @@ def _format_host(server: str, port: int | None = None) -> str:
     return f"{bracketed}:{port}" if port is not None else bracketed
 
 
+def _header_value_has_text(value: object) -> bool:
+    """判断请求头值是否含有非空文本；Clash 列表值逐个元素判断，空列表/空白项不算。"""
+    values = value if isinstance(value, (list, tuple)) else [value]
+    return any(item is not None and str(item).strip() for item in values)
+
+
 def pin_node_to(node: Node, ip: str) -> Node:
     """复制节点并把 server 换成校验过的 IP，同时保住各传输实际使用的默认 Host / authority。
 
@@ -150,11 +156,12 @@ def pin_node_to(node: Node, ip: str) -> Node:
         if kind == "ws":
             headers = transport.get("headers")
             headers = dict(headers) if isinstance(headers, dict) else {}
-            # Clash 的 ws-opts.headers 里 Host 可能小写，判断要不分大小写
-            has_host = any(
-                str(key).lower() == "host" and str(value).strip() for key, value in headers.items()
-            )
+            # Clash 的 ws-opts.headers 里 Host 可能小写/列表；空列表或空白项不算显式 Host
+            host_keys = [key for key in headers if str(key).lower() == "host"]
+            has_host = any(_header_value_has_text(headers[key]) for key in host_keys)
             if not has_host:
+                for key in host_keys:
+                    del headers[key]
                 headers["Host"] = _format_host(node.server, node.server_port)
             transport["headers"] = headers
         elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():

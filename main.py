@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import os
 import socket
@@ -45,12 +44,8 @@ from core.stats import (
     load_source_dead_counts,
     update_node_stability,
     update_trend_history,
+    url_digest,
 )
-
-
-def url_digest(url: str) -> str:
-    """来源 URL 的稳定摘要（用于跨轮核对来源身份，不暴露 URL 里可能含有的凭据）。"""
-    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
 def source_identity(source) -> str:

@@ -5,10 +5,17 @@ can stay focused on orchestration.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
+from core.fetcher import OVERALL_TIMEOUT_ERROR
 from core.path_safety import UnsafePathError, confine_child_file, confine_path
+
+
+def url_digest(url: str) -> str:
+    """来源 URL 的稳定摘要（用于跨轮核对来源身份，不暴露 URL 里可能含有的凭据）。"""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
 def smoothed_pass_rate(stats: dict[str, int]) -> float:
@@ -48,7 +55,11 @@ def build_source_scores(
         parsed_bonus = min(parsed / 2000, 1.0) * 0.08
         dead_penalty = min(consecutive_dead * 0.15, 0.6)
         score = max(0.0, min(1.0, smoothed_rate * (0.35 + 0.65 * confidence) + parsed_bonus - dead_penalty))
-        if consecutive_dead >= 2:
+        fetch_error = str((source_fetch_errors or {}).get(name, "") or "")
+        if fetch_error == OVERALL_TIMEOUT_ERROR:
+            # 批次总超时只是保留历史计数，不是新的源失败证据：不生成停用建议
+            recommendation = "observe"
+        elif consecutive_dead >= 2:
             recommendation = "disable-candidate"
         elif tested >= 5 and score < 0.25:
             recommendation = "downweight"

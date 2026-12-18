@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import yaml
 
 from core.fetcher import OVERALL_TIMEOUT_ERROR
+from core.stats import url_digest
 
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -68,20 +69,39 @@ def build_cleanup_suggestions(
         score = float(score_data.get("score", 0) or 0)
         score_dead = int(score_data.get("consecutive_dead") or 0)
         audit_dead = int(audit_data.get("consecutive_dead") or 0)
-        if "consecutive_dead" in score_data:
-            # 主流程每轮在审计之后运行，它的计数是更新的观测：成功（0）或本轮失败计数
-            # 都会截断审计那条可能跨过主流程成功的失败链，取 max 会把成功前后的两段拼起来
-            consecutive_dead = score_dead
-        else:
+        audit_url = str(audit_data.get("url") or "")
+        audit_timed_out = audit_data.get("error") == OVERALL_TIMEOUT_ERROR
+        stats_digest = str(score_data.get("url_digest") or "")
+        # 主流程 stats 的失败计数只属于生成它的那条 URL：审计行若是同名新 URL，旧观测不能沿用
+        stats_evidence_applies = not (
+            stats_digest and audit_url and stats_digest != url_digest(audit_url)
+        )
+        timed_out = False
+        if not stats_evidence_applies:
             consecutive_dead = audit_dead
-        # 本轮批次总超时只是保留历史计数，不是新的失败证据；最新 stats 优先，其次看审计行的 error
-        if "last_fetch_error" in score_data:
-            timed_out = score_data.get("last_fetch_error") == OVERALL_TIMEOUT_ERROR
+            rec = "observe"
+            timed_out = audit_timed_out
         else:
-            timed_out = audit_data.get("error") == OVERALL_TIMEOUT_ERROR
+            if "consecutive_dead" in score_data:
+                # 主流程每轮在审计之后运行，它的计数是更新的观测：成功（0）或本轮失败计数
+                # 都会截断审计那条可能跨过主流程成功的失败链，取 max 会把成功前后的两段拼起来
+                consecutive_dead = score_dead
+            else:
+                consecutive_dead = audit_dead
+            if "last_fetch_error" in score_data:
+                if score_data.get("last_fetch_error") == OVERALL_TIMEOUT_ERROR:
+                    # 主流程本轮只是批次总超时：没有新证据；同一 URL 审计行的真实失败观测仍有效
+                    if audit_data and not audit_timed_out and "consecutive_dead" in audit_data:
+                        consecutive_dead = audit_dead
+                        rec = "observe"
+                    else:
+                        timed_out = True
+            else:
+                # 旧 stats 没有抓取错误字段时退回审计行的 error；整体超时不是源自身失败证据
+                timed_out = audit_timed_out
         row = {
             "name": name,
-            "url": audit_data.get("url", ""),
+            "url": audit_url,
             "score": round(score, 3),
             "recommendation": rec,
             "tested": tested,
