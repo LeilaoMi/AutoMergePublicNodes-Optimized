@@ -433,6 +433,8 @@ async def _verify_public_nodes(
 
     返回 (可测节点, 被剔除数)。只检查前 `limit` 个：确认够数就够，不必为几千个节点
     逐个等 DNS。解析失败或只解析到私网/回环/云元数据地址的节点不送测，也不计入净新增。
+    无法把拨号地址钉到该 IP 的节点（当前只有无 TLS gRPC）同样剔除：sing-box 只能按
+    域名重新解析，会留下 DNS rebinding 窗口。
     """
     checked = list(nodes)[: max(limit, 1)]
     resolved = await asyncio.gather(*[resolver(node.server, node.server_port, timeout) for node in checked])
@@ -447,7 +449,15 @@ async def _verify_public_nodes(
         if ip is None:
             dropped += 1
             continue
-        verified.append(node if ip == node.server else pin_node_to(node, ip))
+        if ip == node.server:
+            verified.append(node)
+            continue
+        pinned = pin_node_to(node, ip)
+        if pinned.server != ip:
+            # 无 TLS gRPC 无法在保留原域名的同时钉拨号地址，交还给 sing-box 只会按域名重解析
+            dropped += 1
+            continue
+        verified.append(pinned)
     return verified, dropped
 
 

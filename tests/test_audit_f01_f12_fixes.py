@@ -2,7 +2,7 @@
 
 覆盖：
 - F-01 cn-block 复测节点并入 results 与评分后按 top_n 截断，extra 统计实际写入数
-- F-02 来源连续死亡次数跨轮继承，清理建议取 stats/audit 最大值
+- F-02 来源连续死亡次数跨轮继承，清理建议以主流程最新计数为准（无记录时回退审计）
 - F-03 tag 去重与保留名（direct/proxy/🚀 Proxy/地区组）冲突，真实客户端校验
 - F-04 tcp_check_batch 返回已验证 IP，SingBoxTester 构建配置前 pin IP 并保留 SNI/Host
 - F-05/F-12 all.* 国旗前缀与 lat==0 前缀
@@ -285,15 +285,28 @@ class F02ConsecutiveDeadTests(unittest.TestCase):
         row = next(r for r in suggestions["prefer"] if r["name"] == "src")
         self.assertEqual(row["consecutive_dead"], 0)
 
-    def test_cleanup_keeps_higher_audit_count_when_both_failed(self):
+    def test_cleanup_uses_latest_pipeline_count_not_stitched_audit_chain(self):
         from tools.suggest_source_cleanup import build_cleanup_suggestions
 
-        stats = {"source_scores": {"src": {"score": 0.02, "recommendation": "observe", "tested": 0,
-                                            "consecutive_dead": 1}}}
-        audit = {"sources": [{"name": "src", "url": "https://example.com/a", "consecutive_dead": 9,
+        # 上一轮审计失败、主流程随后成功；本轮两者都失败：
+        # 主流程只累计 1，审计链还停在上一轮旧值 +1 = 2，不能取 max 拼成一段
+        stats = {"source_scores": {"src": {"score": 0.4, "recommendation": "observe", "tested": 2,
+                                            "pass_rate": 0.0, "consecutive_dead": 1}}}
+        audit = {"sources": [{"name": "src", "url": "https://example.com/a", "consecutive_dead": 2,
                                "nodes": 0}]}
         suggestions = build_cleanup_suggestions(stats, audit)
-        self.assertEqual([r["consecutive_dead"] for r in suggestions["disable"]], [9])
+        self.assertEqual(suggestions["disable"], [])
+        row = next(r for r in suggestions["observe"] if r["name"] == "src")
+        self.assertEqual(row["consecutive_dead"], 1)
+
+    def test_cleanup_falls_back_to_audit_when_source_missing_from_stats(self):
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"source_scores": {}}
+        audit = {"sources": [{"name": "src", "url": "https://example.com/a", "consecutive_dead": 2,
+                               "nodes": 0}]}
+        suggestions = build_cleanup_suggestions(stats, audit)
+        self.assertEqual([r["consecutive_dead"] for r in suggestions["disable"]], [2])
 
 
 class F03UniqueTagTests(unittest.TestCase):

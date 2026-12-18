@@ -1043,6 +1043,26 @@ class RunDiscoveryTests(unittest.TestCase):
         _, dropped_unresolved = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_nothing))
         self.assertEqual(dropped_unresolved, 2)
 
+    def test_verify_public_nodes_drops_unpinnable_no_tls_grpc_domain(self):
+        from tools.discover_new_sources import _verify_public_nodes
+
+        nodes = parse_content(
+            "\n".join([
+                "vless://00000000-0000-0000-0000-000000000001@grpc.example:8080"
+                "?encryption=none&type=grpc&serviceName=svc#grpc-plain",
+                "vless://00000000-0000-0000-0000-000000000002@93.184.216.34:8080"
+                "?encryption=none&type=grpc&serviceName=svc#grpc-ip",
+            ])
+        )
+
+        async def _public(host: str, port: int, timeout: float) -> list[str]:
+            return ["93.184.216.34"]
+
+        verified, dropped = asyncio.run(_verify_public_nodes(nodes, limit=10, resolver=_public))
+        # 无 TLS gRPC 的 authority 取自拨号地址，无法保留域名同时钉 IP：域名节点必须剔除，IP 节点保留
+        self.assertEqual(dropped, 1)
+        self.assertEqual([node.server for node in verified], ["93.184.216.34"])
+
     def test_verify_public_nodes_prefers_ipv4(self):
         from tools.discover_new_sources import _verify_public_nodes
 

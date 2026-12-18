@@ -63,9 +63,10 @@ def build_cleanup_suggestions(
         score = float(score_data.get("score", 0) or 0)
         score_dead = int(score_data.get("consecutive_dead") or 0)
         audit_dead = int(audit_data.get("consecutive_dead") or 0)
-        if score_data:
-            # 主流程较新的 0 代表本轮抓取成功，应终止连续死亡；两边都失败才取较高计数
-            consecutive_dead = max(score_dead, audit_dead) if score_dead > 0 else 0
+        if "consecutive_dead" in score_data:
+            # 主流程每轮在审计之后运行，它的计数是更新的观测：成功（0）或本轮失败计数
+            # 都会截断审计那条可能跨过主流程成功的失败链，取 max 会把成功前后的两段拼起来
+            consecutive_dead = score_dead
         else:
             consecutive_dead = audit_dead
         row = {
