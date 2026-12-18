@@ -704,10 +704,10 @@ class RegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "sources.yaml"
             src.write_text("sources:\n  - name: dead\n    url: https://dead\n    enabled: true\n  - name: good\n    url: https://good\n    enabled: true\n", encoding="utf-8")
-            preview = build_disable_patch_preview(str(src), {"dead"})
+            preview = build_disable_patch_preview(str(src), {"dead": "https://dead"})
             self.assertIn("changed: 1", preview)
             self.assertIn("enabled: false", preview)
-            changed = apply_disable_suggestions(str(src), {"dead"})
+            changed = apply_disable_suggestions(str(src), {"dead": "https://dead"})
             self.assertEqual(changed, 1)
             data = yaml.safe_load(src.read_text(encoding="utf-8"))
             self.assertFalse(data["sources"][0]["enabled"])

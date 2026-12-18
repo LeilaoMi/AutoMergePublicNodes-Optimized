@@ -62,6 +62,10 @@ class FetchResult:
     bytes_received: int = 0
 
 
+# 批次总超时截断未完成源时写入的 error 标记；这不是源自身失败，调用方不得据此推进停用。
+OVERALL_TIMEOUT_ERROR = "overall-timeout"
+
+
 JSDELIVR_RE = re.compile(r"https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(?:refs/heads/)?([^/]+)/(.+)")
 
 # 百分号编码的规范形式是大写十六进制（RFC 3986 §6.2.2.1）：%20、%2F、%E4%B8%AD。
@@ -336,7 +340,7 @@ async def fetch_all(sources: list[Source], concurrency: int = 30, timeout: int =
                     results.append(FetchResult(source=src, success=False,
                                                error=f"{type(exc).__name__}: {exc}"[:200]))
                 else:
-                    results.append(FetchResult(source=src, success=False, error="overall-timeout"))
+                    results.append(FetchResult(source=src, success=False, error=OVERALL_TIMEOUT_ERROR))
             for task in tasks:
                 if not task.done():
                     task.cancel()

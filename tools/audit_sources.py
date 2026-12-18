@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 
-from core.fetcher import fetch_all, load_sources
+from core.fetcher import OVERALL_TIMEOUT_ERROR, fetch_all, load_sources
 
 
 def is_dynamic(url: str) -> bool:
@@ -101,7 +101,11 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     for r in results:
         is_dead = not r.success or len(r.nodes) == 0
         prev_count = prev_dead.get(r.source.url.strip(), 0)
-        consecutive = (prev_count + 1) if is_dead else 0
+        if r.error == OVERALL_TIMEOUT_ERROR:
+            # 批次总超时不是源自身的失败证据：保留上次计数，不推进自动停用
+            consecutive = prev_count
+        else:
+            consecutive = (prev_count + 1) if is_dead else 0
 
         row = {
             "url": r.source.url,
@@ -144,7 +148,13 @@ async def audit(sources_path: str, output: str, concurrency: int = 30, disable_d
     lines.append("")
     lines.append("建议禁用的源（无节点或抓取失败）:")
     for r in rows:
-        if not r["ok"] or r["nodes"] == 0:
+        if (not r["ok"] or r["nodes"] == 0) and r.get("error") != OVERALL_TIMEOUT_ERROR:
+            lines.append(f"  - {r['url']}")
+    timed_out = [r for r in rows if r.get("error") == OVERALL_TIMEOUT_ERROR]
+    if timed_out:
+        lines.append("")
+        lines.append(f"本轮批次总超时未完成（不计入连续死源）: {len(timed_out)} 个")
+        for r in timed_out:
             lines.append(f"  - {r['url']}")
 
     # 连续 2 次 0 节点的源（建议自动下线）

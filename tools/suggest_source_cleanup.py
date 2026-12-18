@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -181,31 +181,53 @@ def _parse_name_set(value: str) -> set[str]:
     return {item.strip() for item in value.split(",") if item.strip()}
 
 
-def _disable_sources_data(data: dict[str, Any], disable_names: set[str]) -> int:
+def select_disable_targets(
+    rows: Iterable[Mapping[str, Any]],
+    only: set[str] | None = None,
+    exclude: set[str] | None = None,
+) -> dict[str, str]:
+    """按 --only/--exclude 过滤禁用建议，返回 {name: url}，供写回时核对当前 URL。"""
+    names = filter_names({str(r["name"]) for r in rows if r.get("name")}, only, exclude)
+    return {
+        str(r["name"]): str(r.get("url") or "")
+        for r in rows
+        if r.get("name") and str(r["name"]) in names
+    }
+
+
+def _disable_sources_data(data: dict[str, Any], disable_targets: Mapping[str, str]) -> int:
     changed = 0
     for entry in data.get("sources", []):
-        if isinstance(entry, dict) and entry.get("name") in disable_names and entry.get("enabled", True):
-            entry["enabled"] = False
-            changed += 1
+        if not isinstance(entry, dict) or not entry.get("enabled", True):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or name not in disable_targets:
+            continue
+        expected_url = disable_targets[name]
+        # 建议生成时绑定的 URL 必须与当前配置一致：同名条目若已换过 URL，旧建议不能落盘
+        if not expected_url or entry.get("url") != expected_url:
+            continue
+        entry["enabled"] = False
+        changed += 1
     return changed
 
 
-def build_disable_patch_preview(sources_path: str, disable_names: set[str]) -> str:
+def build_disable_patch_preview(sources_path: str, disable_targets: Mapping[str, str]) -> str:
     path = Path(sources_path)
     with path.open(encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
-    changed = _disable_sources_data(data, disable_names)
+    changed = _disable_sources_data(data, disable_targets)
     return yaml.dump({"changed": changed, "preview": data}, allow_unicode=True, sort_keys=False)
 
 
-def apply_disable_suggestions(sources_path: str, disable_names: set[str]) -> int:
+def apply_disable_suggestions(sources_path: str, disable_targets: Mapping[str, str]) -> int:
     """Apply disable suggestions with atomic write. Caller must perform confirmation checks."""
-    if not disable_names:
+    if not disable_targets:
         return 0
     path = Path(sources_path)
     with path.open(encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
-    changed = _disable_sources_data(data, disable_names)
+    changed = _disable_sources_data(data, disable_targets)
     if changed:
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -255,8 +277,8 @@ def main() -> None:
         stats = _load_json(Path(args.output_dir) / "stats.json", {})
         audit = _load_json(Path(args.output_dir) / "source_audit.json", {})
         suggestions = build_cleanup_suggestions(stats, audit, args.min_tested, args.disable_dead_threshold)
-        disable_names = filter_names({str(r["name"]) for r in suggestions["disable"] if r.get("name")}, only_names, exclude_names)
-        preview = build_disable_patch_preview(args.sources, disable_names)
+        disable_targets = select_disable_targets(suggestions["disable"], only_names, exclude_names)
+        preview = build_disable_patch_preview(args.sources, disable_targets)
         patch_path = Path(args.patch_preview)
         patch_path.parent.mkdir(parents=True, exist_ok=True)
         patch_path.write_text(preview, encoding="utf-8")
@@ -266,8 +288,8 @@ def main() -> None:
         stats = _load_json(Path(args.output_dir) / "stats.json", {})
         audit = _load_json(Path(args.output_dir) / "source_audit.json", {})
         suggestions = build_cleanup_suggestions(stats, audit, args.min_tested, args.disable_dead_threshold)
-        disable_names = filter_names({str(r["name"]) for r in suggestions["disable"] if r.get("name")}, only_names, exclude_names)
-        changed = apply_disable_suggestions(args.sources, disable_names)
+        disable_targets = select_disable_targets(suggestions["disable"], only_names, exclude_names)
+        changed = apply_disable_suggestions(args.sources, disable_targets)
         print(f"已应用禁用建议到 {args.sources}；变更数量={changed}")
 
 

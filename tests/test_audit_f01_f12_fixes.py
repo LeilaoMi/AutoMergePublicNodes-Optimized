@@ -26,7 +26,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.fetcher import Source, fetch_all, load_sources
+import yaml
+
+from core.fetcher import FetchResult, Source, fetch_all, load_sources
 from core.filtering import filter_rule_reasons
 from core.generator import _prepare_nodes, write_outputs
 from core.parser import Node, parse_content
@@ -555,6 +557,183 @@ class F09FetchAllTimeoutTests(unittest.TestCase):
         self.assertTrue(by_name["fast"].success)
         self.assertFalse(by_name["slow"].success)
         self.assertEqual(by_name["slow"].error, "overall-timeout")
+
+
+class TimeoutNotDeadEvidenceTests(unittest.TestCase):
+    def test_main_overall_timeout_keeps_previous_consecutive_dead(self):
+        import main as m
+
+        source = Source(url="https://slow.example/sub", name="slow")
+        timeout_result = FetchResult(source=source, success=False, error="overall-timeout")
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [timeout_result]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "stats.json").write_text(
+                json.dumps({"source_scores": {"slow": {"consecutive_dead": 1}}}), encoding="utf-8"
+            )
+            args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        self.assertEqual(stats["source_scores"]["slow"]["consecutive_dead"], 1)
+        self.assertEqual(stats["source_scores"]["slow"]["recommendation"], "observe")
+
+    def test_audit_overall_timeout_does_not_advance_dead_count(self):
+        from tools.audit_sources import audit
+
+        async def timeout_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [FetchResult(source=s, success=False, error="overall-timeout") for s in sources]
+
+        with tempfile.TemporaryDirectory() as d:
+            sources_path = Path(d) / "sources.yaml"
+            sources_path.write_text(
+                yaml.safe_dump(
+                    {"sources": [{"url": "https://slow.example/sub", "name": "slow", "kind": "url",
+                                 "enabled": True}]},
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            output = Path(d) / "source_audit.json"
+            output.write_text(
+                json.dumps({"sources": [
+                    {"name": "slow", "url": "https://slow.example/sub", "consecutive_dead": 19}
+                ]}),
+                encoding="utf-8",
+            )
+            with patch("tools.audit_sources.fetch_all", timeout_all):
+                asyncio.run(audit(str(sources_path), str(output), disable_dead_threshold=20))
+            row = json.loads(output.read_text(encoding="utf-8"))["sources"][0]
+            config = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+        self.assertEqual(row["consecutive_dead"], 19)
+        self.assertTrue(config["sources"][0]["enabled"])
+
+
+class UnnamedSourceIdentityTests(unittest.TestCase):
+    def test_source_identity_uses_digest_for_unnamed_sources(self):
+        import main as m
+
+        prefix = "https://example.com/" + "a" * 60
+        unnamed_a = Source(url=prefix + "/one?token=secret-a")
+        unnamed_b = Source(url=prefix + "/two?token=secret-b")
+        identity_a = m.source_identity(unnamed_a)
+        identity_b = m.source_identity(unnamed_b)
+        self.assertNotEqual(identity_a, identity_b)
+        self.assertNotIn("secret", identity_a)
+        self.assertNotIn("example.com", identity_a)
+        self.assertEqual(m.source_identity(Source(url=unnamed_a.url, name="named")), "named")
+
+    def test_unnamed_sources_with_same_prefix_keep_separate_dead_counts(self):
+        import main as m
+
+        prefix = "https://example.com/" + "a" * 60
+        source_a = Source(url=prefix + "/one", name="")
+        source_b = Source(url=prefix + "/two", name="")
+        node = Node("vless", "n", "8.8.4.8", 443, {"uuid": UUID})
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        rounds = [
+            [FetchResult(source=source_a, success=False, error="timeout"),
+             FetchResult(source=source_b, success=True, nodes=[node])],
+            [FetchResult(source=source_a, success=True, nodes=[node]),
+             FetchResult(source=source_b, success=False, error="timeout")],
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            for results in rounds:
+                async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120, _results=results):
+                    return _results
+
+                args = _args(d, real_test=False, global_output=False, all_output_mode="light")
+                with patch("main.load_sources", return_value=[source_a, source_b]), \
+                     patch("main.fetch_all", fake_fetch_all), \
+                     patch("main.geo_flag_map", fake_geo_flag_map):
+                    asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+        scores = stats["source_scores"]
+        self.assertEqual(len(scores), 2)
+        self.assertTrue(all(v["consecutive_dead"] <= 1 for v in scores.values()))
+        self.assertFalse(any(v["recommendation"] == "disable-candidate" for v in scores.values()))
+
+
+class CleanupApplyUrlBindingTests(unittest.TestCase):
+    @staticmethod
+    def _disable_rows():
+        from tools.suggest_source_cleanup import build_cleanup_suggestions
+
+        stats = {"source_scores": {"src": {"score": 0.0, "recommendation": "disable-candidate", "tested": 0,
+                                           "consecutive_dead": 2}}}
+        audit = {"sources": [{"name": "src", "url": "https://old.example/sub", "consecutive_dead": 2, "nodes": 0}]}
+        return build_cleanup_suggestions(stats, audit)["disable"]
+
+    def test_apply_skips_same_name_replaced_url(self):
+        from tools.suggest_source_cleanup import (
+            apply_disable_suggestions,
+            build_disable_patch_preview,
+            select_disable_targets,
+        )
+
+        targets = select_disable_targets(self._disable_rows())
+        self.assertEqual(targets, {"src": "https://old.example/sub"})
+        self.assertEqual(select_disable_targets(self._disable_rows(), only={"other"}), {})
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(
+                yaml.safe_dump({"sources": [
+                    {"url": "https://new.example/sub", "name": "src", "kind": "url", "enabled": True}
+                ]}, sort_keys=False),
+                encoding="utf-8",
+            )
+            preview = build_disable_patch_preview(str(src), targets)
+            changed = apply_disable_suggestions(str(src), targets)
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertIn("changed: 0", preview)
+        self.assertEqual(changed, 0)
+        self.assertTrue(config["sources"][0]["enabled"])
+
+    def test_apply_disables_only_when_url_matches(self):
+        from tools.suggest_source_cleanup import apply_disable_suggestions
+
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sources.yaml"
+            src.write_text(
+                yaml.safe_dump({"sources": [
+                    {"url": "https://old.example/sub", "name": "src", "kind": "url", "enabled": True}
+                ]}, sort_keys=False),
+                encoding="utf-8",
+            )
+            changed = apply_disable_suggestions(str(src), {"src": "https://old.example/sub"})
+            config = yaml.safe_load(src.read_text(encoding="utf-8"))
+        self.assertEqual(changed, 1)
+        self.assertFalse(config["sources"][0]["enabled"])
+
+
+class StatsAtomicWriteTests(unittest.TestCase):
+    def test_write_stats_json_keeps_previous_file_when_write_fails(self):
+        import main as m
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "stats.json"
+            original = '{"source_scores": {"a": {"consecutive_dead": 5}}}'
+            path.write_text(original, encoding="utf-8")
+
+            def failing_dump(obj, fp, **kwargs):
+                fp.write('{"source_scores": {"a":')
+                raise OSError("disk full")
+
+            with patch("main.json.dump", failing_dump):
+                with self.assertRaises(OSError):
+                    m.write_stats_json(d, {"source_scores": {}})
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+            self.assertFalse((Path(d) / "stats.json.tmp").exists())
 
 
 if __name__ == "__main__":

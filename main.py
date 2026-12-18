@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import socket
@@ -26,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 __version__ = "2.4.0"  # chunked output + protocol split + node stability + unlock detection + degraded mode
 
-from core.fetcher import fetch_all, load_sources
+from core.fetcher import OVERALL_TIMEOUT_ERROR, fetch_all, load_sources
 from core.filtering import filter_ssrf, is_ssrf_target, load_filter_rules, quality_prefilter
 from core.geo import flag_for_server, geo_flag_map
 from core.parser import Node
@@ -43,6 +44,29 @@ from core.stats import (
     update_node_stability,
     update_trend_history,
 )
+
+
+def source_identity(source) -> str:
+    """按源名聚合每源统计；无名源用完整 URL 的稳定摘要（同前缀不同后缀不合并，也不暴露凭据）。"""
+    if source.name:
+        return source.name
+    return "url:" + hashlib.sha256(source.url.encode("utf-8")).hexdigest()[:16]
+
+
+def write_stats_json(output_dir: str, stats: dict) -> None:
+    """原子写入 stats.json（先写同目录临时文件再替换），中断时保留上一份完整历史。"""
+    path = Path(output_dir) / "stats.json"
+    tmp = path.with_name(f"{path.name}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(stats, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def dedupe(nodes: list[Node]) -> list[Node]:
@@ -326,10 +350,14 @@ async def run(args):
     # 跟踪每个节点来自哪个 source（用于 per-source 通过率统计）
     node_source_map: dict[str, str] = {}  # fingerprint -> source_name
     for r in fr_list:
-        src_name = r.source.name or r.source.url[:80]
+        src_name = source_identity(r.source)
         source_nodes[src_name] = source_nodes.get(src_name, 0) + len(r.nodes)
         if not r.success or len(r.nodes) == 0:
-            source_dead_counts[src_name] = previous_source_dead.get(src_name, 0) + 1
+            if getattr(r, "error", "") == OVERALL_TIMEOUT_ERROR:
+                # 批次总超时不是源自身的失败证据：保留上次连续死亡计数，不推进停用
+                source_dead_counts[src_name] = previous_source_dead.get(src_name, 0)
+            else:
+                source_dead_counts[src_name] = previous_source_dead.get(src_name, 0) + 1
         for n in r.nodes:
             all_nodes.append(n)
             proto_count[n.type] = proto_count.get(n.type, 0) + 1
@@ -872,8 +900,7 @@ async def run(args):
         ],
     }
     os.makedirs(args.output_dir, exist_ok=True)
-    with open(f"{args.output_dir}/stats.json", "w", encoding="utf-8") as f:
-        json.dump(stats, f, ensure_ascii=False, indent=2)
+    write_stats_json(args.output_dir, stats)
     update_trend_history(args.output_dir, stats)
 
     # Node stability tracking
@@ -884,8 +911,7 @@ async def run(args):
                                           stats.get("timestamp", ""))
         stats["node_stability_count"] = stability.get("total_tracked", 0) if isinstance(stability, dict) else 0
         # Re-write stats with stability count
-        with open(f"{args.output_dir}/stats.json", "w", encoding="utf-8") as f:
-            json.dump(stats, f, ensure_ascii=False, indent=2)
+        write_stats_json(args.output_dir, stats)
     report_path = write_health_report(args.output_dir, stats)
     print(f"      健康报告: {report_path}")
     readme_path = getattr(args, "readme_path", "README.md")
