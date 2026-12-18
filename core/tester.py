@@ -113,20 +113,37 @@ def _find_free_port(start: int, end: int) -> int:
     raise RuntimeError("no free port available")
 
 
-def pin_node_to(node: Node, ip: str) -> Node:
-    """复制节点并把 server 换成校验过的 IP，同时保住 WS / httpupgrade 的默认 Host。
+def _format_host(server: str, port: int | None = None) -> str:
+    """按 sing-box metadata 的规则格式化主机：IPv6 加方括号，按需带端口。"""
+    host = str(server or "").strip()
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    bracketed = f"[{host}]" if ":" in host else host
+    return f"{bracketed}:{port}" if port is not None else bracketed
 
-    sing-box 在没有显式 Host 时用 `server:port` 当 Host；钉 IP 后如果不补回来，
-    依赖 Host 路由的服务端会拒握手，好源会被误判成连不通。空 server_name 时
-    sing-box 用拨号地址做证书校验名，钉 IP 后同样必须补回原域名。
+
+def pin_node_to(node: Node, ip: str) -> Node:
+    """复制节点并把 server 换成校验过的 IP，同时保住各传输实际使用的默认 Host / authority。
+
+    sing-box v1.14.9 的默认值各不相同（见 transport/v2ray* / option/v2ray_transport.go）：
+    - ws：无显式 Host 时用 server:port；
+    - httpupgrade：显式 host 优先；否则 TLS 用 SNI（tls.server_name），无 TLS 用 server:port；
+    - h2（sing-box 的 http 传输）：显式 host 优先；无 TLS 且为空时用不带端口的 server；
+      TLS 且为空时 sing-box 固定用 www.example.com，保持不改写；
+    - 无 TLS 的 gRPC：sing-box 用拨号地址作为请求 authority，无法单独指定 authority；
+      钉 IP 会把 authority 从域名改成 IP:port，因此这类节点跳过 IP 固定。
+    空 server_name 时 sing-box 用拨号地址做证书校验名，钉 IP 后同样必须补回原域名。
     """
     raw = dict(node.raw)
     tls = raw.get("tls")
-    if isinstance(tls, dict) and tls.get("enabled") and not str(tls.get("server_name") or "").strip():
+    tls_enabled = isinstance(tls, dict) and bool(tls.get("enabled"))
+    transport = raw.get("transport")
+    if isinstance(transport, dict) and transport.get("type") == "grpc" and not tls_enabled:
+        return node
+    if tls_enabled and isinstance(tls, dict) and not str(tls.get("server_name") or "").strip():
         tls = dict(tls)
         tls["server_name"] = node.server
         raw["tls"] = tls
-    transport = raw.get("transport")
     if isinstance(transport, dict):
         transport = dict(transport)
         kind = transport.get("type")
@@ -138,16 +155,19 @@ def pin_node_to(node: Node, ip: str) -> Node:
                 str(key).lower() == "host" and str(value).strip() for key, value in headers.items()
             )
             if not has_host:
-                headers["Host"] = f"{node.server}:{node.server_port}"
+                headers["Host"] = _format_host(node.server, node.server_port)
             transport["headers"] = headers
         elif kind == "httpupgrade" and not str(transport.get("host") or "").strip():
-            transport["host"] = node.server
+            if tls_enabled:
+                sni = str((tls or {}).get("server_name") or "").strip() or node.server
+                transport["host"] = _format_host(sni)
+            else:
+                transport["host"] = _format_host(node.server, node.server_port)
         elif kind == "h2":
             hosts = transport.get("host")
             empty = not hosts or (isinstance(hosts, list) and not any(str(item).strip() for item in hosts))
-            tls_enabled = isinstance(tls, dict) and bool(tls.get("enabled"))
             if empty and not tls_enabled:
-                transport["host"] = [f"{node.server}:{node.server_port}"]
+                transport["host"] = [_format_host(node.server)]
         raw["transport"] = transport
     return replace(node, server=ip, raw=raw)
 

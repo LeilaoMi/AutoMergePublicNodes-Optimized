@@ -46,6 +46,33 @@ def confine_path(raw: str | Path, *, must_exist: bool = False, executable: bool 
     return resolved
 
 
+def confine_child_file(base_dir: str | Path, filename: str) -> Path:
+    """返回 base_dir 下固定文件名的真实路径，允许 base_dir 在工作目录/临时目录之外。
+
+    供 `--output-dir` 这类 CLI 已接受、可指向任意可写目录的输出目录使用：文件名必须是
+    不含路径分隔符的简单文件名，规范化后必须仍是 base_dir 的直接子文件，拒绝 `..`
+    与符号链接逃逸。
+    """
+    name = str(filename)
+    if (
+        not name
+        or name in (".", "..")
+        or "/" in name
+        or "\\" in name
+        or "\x00" in name
+        or Path(name).name != name
+    ):
+        raise UnsafePathError(f"非法的文件名：{filename!r}")
+    base_text = str(base_dir)
+    if "\x00" in base_text:
+        raise UnsafePathError("路径包含空字符")
+    base = Path(os.path.realpath(base_text))
+    candidate = Path(os.path.realpath(base / name))
+    if candidate.parent != base:
+        raise UnsafePathError(f"路径不在输出目录内：{base_text}/{name}")
+    return candidate
+
+
 def confine_prefix(prefix: str) -> str:
     """产物前缀只允许简单的文件名片段，不能带路径分隔符或 `..`。"""
     if not prefix or not all(char in _PREFIX_CHARS for char in prefix):

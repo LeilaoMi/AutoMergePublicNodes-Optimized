@@ -538,6 +538,21 @@ async def run(args):
         stage_durations["real_test"] = 0.0
         stage_start = time.time()
 
+    # 明文 HTTP/SOCKS 不进入 verified/global（all.* 仍保留完整池）
+    plaintext_dropped = 0
+    if scored_valid:
+        plaintext_dropped = sum(1 for t in scored_valid if is_plaintext_proxy(t[0]))
+        scored_valid = [t for t in scored_valid if not is_plaintext_proxy(t[0])]
+        valid = [v for v in valid if not is_plaintext_proxy(v[0])]
+    elif valid:
+        plaintext_dropped = sum(1 for n, _, _ in valid if is_plaintext_proxy(n))
+        valid = [v for v in valid if not is_plaintext_proxy(v[0])]
+    if args.real_test and nodes:
+        # 剔除明文代理后重新判定通过状态：若唯一通过的是明文 HTTP/SOCKS，两个输出都按
+        # 零通过走降级保护，避免 global 的 degraded 保护被已剔除的复测结果解除。
+        real_test_passed = bool(valid)
+        global_real_test_passed = bool(scored_valid)
+
     # TCP 延迟只保留为"是否可达"信息, 不参与延迟排序. 真测 0 通过时降级.
     degraded_mode = False
     verified_degraded_mode = False
@@ -545,10 +560,12 @@ async def run(args):
         pass
     elif not args.real_test:
         # 用户主动跳过真测, 用 TCP 延迟填充 (向后兼容)
-        valid = sorted(
+        tcp_valid = sorted(
             [(n, tcp_latency.get(n.fingerprint(), 0), 0.0) for n in nodes],
             key=lambda x: x[1],
         )
+        plaintext_dropped += sum(1 for n, _, _ in tcp_valid if is_plaintext_proxy(n))
+        valid = [v for v in tcp_valid if not is_plaintext_proxy(v[0])]
         print(f"[5/6] TCP 模式: {len(valid)} 节点")
     elif global_real_test_passed:
         # 首次全量真测 0 通过但 cn-block 复测有通过：verified 走零通过保护，global 仍写复测结果
@@ -568,14 +585,18 @@ async def run(args):
         global _REAL_TEST_FAIL_REASONS
         _REAL_TEST_FAIL_REASONS = dict(err_counter)
         # 降级: 用 TCP 可达节点填充输出
-        valid = sorted(
+        tcp_valid = sorted(
             [(n, tcp_latency.get(n.fingerprint(), 0), 0.0) for n in nodes],
             key=lambda x: x[1],
         )
+        plaintext_dropped += sum(1 for n, _, _ in tcp_valid if is_plaintext_proxy(n))
+        valid = [v for v in tcp_valid if not is_plaintext_proxy(v[0])]
         degraded_mode = True
         verified_degraded_mode = True
         print(f"      降级输出 {len(valid)} 个 TCP 可达节点 (未经真测验证)")
     verified_degraded = degraded_mode or verified_degraded_mode
+    if plaintext_dropped:
+        print(f"      剔除明文 HTTP/SOCKS 代理: {plaintext_dropped} 个")
 
     # 真实测试失败原因统计 — 让 stats.json 自带诊断
     from core.tester import build_error_detail
@@ -620,16 +641,6 @@ async def run(args):
     china_cache_hits = 0
     # 国内检查完全失败时，verified 优先保留上一轮（避免把未经国内验证的节点当作 verified 发布）
     china_check_failed = False
-    # 明文 HTTP/SOCKS 不进入 verified/global（all.* 仍保留完整池）
-    if scored_valid:
-        plaintext_dropped = sum(1 for t in scored_valid if is_plaintext_proxy(t[0]))
-        scored_valid = [t for t in scored_valid if not is_plaintext_proxy(t[0])]
-        valid = [v for v in valid if not is_plaintext_proxy(v[0])]
-    else:
-        plaintext_dropped = sum(1 for n, _, _ in valid if is_plaintext_proxy(n))
-        valid = [v for v in valid if not is_plaintext_proxy(v[0])]
-    if plaintext_dropped:
-        print(f"      剔除明文 HTTP/SOCKS 代理: {plaintext_dropped} 个")
     # 海外真测通过的完整列表：global.* 以它为准，国内检查只决定 verified.*
     overseas_valid = list(valid)
     gen_start = time.time()

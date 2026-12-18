@@ -1102,7 +1102,7 @@ class RunDiscoveryTests(unittest.TestCase):
         )[0]
         node.raw["transport"]["host"] = []
         pinned = pin_node_to(node, "93.184.216.34")
-        self.assertEqual(pinned.raw["transport"]["host"], ["node.example:8080"])
+        self.assertEqual(pinned.raw["transport"]["host"], ["node.example"])
 
     def test_passed_flags_use_node_identity_not_fingerprint(self):
         from core.tester import TestResult

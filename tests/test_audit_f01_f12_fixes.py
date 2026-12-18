@@ -196,6 +196,48 @@ class F01CnBlockMergeTests(unittest.TestCase):
         self.assertEqual(stats["output_guard"]["verified"]["reason"], "degraded_mode")
         self.assertIn("retry-only", global_urls)
 
+    def test_retry_only_plaintext_success_keeps_global_degraded_protection(self):
+        import main as m
+
+        source = Source(url="https://example.com/sub.txt", name="mock-source")
+        retry_node = Node("http", "plain-retry", "8.8.4.9", 8080, {})
+        fetch_result = _fetch_result(source, [retry_node])
+
+        async def fake_fetch_all(sources, concurrency=30, timeout=15, overall_timeout=120):
+            return [fetch_result]
+
+        async def fake_geo_flag_map(nodes):
+            return {}
+
+        class FakeTester:
+            def __init__(self, *args, skip_target_kinds=None, **kwargs):
+                self.skip = set(skip_target_kinds or [])
+
+            async def test_all(self, nodes):
+                if "cn-block" in self.skip:
+                    return [TestResult(node=n, success=True, latency_ms=35, jitter_ms=0,
+                                       speed_kbps=300.0) for n in nodes]
+                return [TestResult(node=n, success=False, error="cn-block:status=403") for n in nodes]
+
+        with tempfile.TemporaryDirectory() as d:
+            old_node = Node("vless", "old-global", "8.8.8.8", 443, {"uuid": f"{UUID}-old"})
+            write_outputs([old_node], d, prefix="global", repo_path="o/r")
+            prev_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "output_guard": {"global": {"preserved": True, "preserved_streak": 3}},
+            }), encoding="utf-8")
+            args = _args(d, top_n=10, min_retain_ratio=0, global_output=True)
+            with patch("main.load_sources", return_value=[source]), \
+                 patch("main.fetch_all", fake_fetch_all), \
+                 patch("main.geo_flag_map", fake_geo_flag_map), \
+                 patch("core.tester.SingBoxTester", FakeTester):
+                asyncio.run(m.run(args))
+            stats = json.loads((Path(d) / "stats.json").read_text(encoding="utf-8"))
+            global_urls = (Path(d) / "global.urls").read_text(encoding="utf-8")
+        self.assertEqual(global_urls, prev_urls)
+        self.assertTrue(stats["output_guard"]["global"]["preserved"])
+        self.assertEqual(stats["output_guard"]["global"]["reason"], "degraded_mode")
+
 
 class F02ConsecutiveDeadTests(unittest.TestCase):
     def test_load_source_dead_counts_reads_previous_stats(self):
@@ -206,6 +248,28 @@ class F02ConsecutiveDeadTests(unittest.TestCase):
                 "source_scores": {"a": {"consecutive_dead": 3}, "b": {"score": 0.5}},
             }), encoding="utf-8")
             self.assertEqual(load_source_dead_counts(d), {"a": 3, "b": 0})
+
+    def test_load_source_dead_counts_reads_output_dir_outside_cwd_and_temp(self):
+        from core.stats import load_source_dead_counts
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "stats.json").write_text(json.dumps({
+                "source_scores": {"a": {"consecutive_dead": 3}},
+            }), encoding="utf-8")
+            with patch("core.path_safety._allowed_roots", return_value=(Path("/nonexistent-root"),)):
+                self.assertEqual(load_source_dead_counts(d), {"a": 3})
+
+    def test_load_source_dead_counts_rejects_stats_symlink_escape(self):
+        from core.stats import load_source_dead_counts
+
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "stats.json"
+            target.write_text(json.dumps({
+                "source_scores": {"a": {"consecutive_dead": 9}},
+            }), encoding="utf-8")
+            (Path(d) / "stats.json").symlink_to(target)
+            with patch("core.path_safety._allowed_roots", return_value=(Path("/nonexistent-root"),)):
+                self.assertEqual(load_source_dead_counts(d), {})
 
     def test_failed_source_dead_count_increments_across_runs(self):
         import main as m
@@ -340,6 +404,70 @@ class F04PinVerifiedIpTests(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0].server, "93.184.216.34")
         self.assertEqual(captured[0].raw["tls"]["server_name"], "cert.example")
+
+    def test_pin_httpupgrade_default_host_matches_singbox(self):
+        from core.tester import pin_node_to
+
+        tls_node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443"
+            "?encryption=none&security=tls&sni=cert.example&type=httpupgrade&path=%2Fup#up-tls"
+        )[0]
+        pinned_tls = pin_node_to(tls_node, "93.184.216.34")
+        self.assertEqual(pinned_tls.raw["transport"]["host"], "cert.example")
+
+        plain = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:8080"
+            "?encryption=none&type=httpupgrade&path=%2Fup#up-plain"
+        )[0]
+        pinned_plain = pin_node_to(plain, "93.184.216.34")
+        self.assertEqual(pinned_plain.raw["transport"]["host"], "node.example:8080")
+
+        explicit = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:8080"
+            "?encryption=none&type=httpupgrade&path=%2Fup&host=cdn.example.com#up-explicit"
+        )[0]
+        self.assertEqual(
+            pin_node_to(explicit, "93.184.216.34").raw["transport"]["host"], "cdn.example.com"
+        )
+
+    def test_pin_h2_no_tls_default_host_keeps_bracketed_ipv6(self):
+        from core.tester import pin_node_to
+
+        node = Node("vless", "h2-v6", "2001:db8::1", 8080, {
+            "uuid": UUID, "transport": {"type": "h2", "host": [], "path": "/h2"},
+        })
+        pinned = pin_node_to(node, "93.184.216.34")
+        self.assertEqual(pinned.raw["transport"]["host"], ["[2001:db8::1]"])
+
+    def test_pin_skips_no_tls_grpc_and_keeps_tls_grpc(self):
+        from core.tester import SingBoxTester, pin_node_to
+
+        plain = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:8080"
+            "?encryption=none&type=grpc&serviceName=svc#grpc-plain"
+        )[0]
+        pinned_plain = pin_node_to(plain, "93.184.216.34")
+        self.assertEqual(pinned_plain.server, "node.example")
+
+        tls_node = parse_content(
+            "vless://00000000-0000-0000-0000-000000000001@node.example:443"
+            "?encryption=none&security=tls&sni=grpc.example&type=grpc&serviceName=svc#grpc-tls"
+        )[0]
+        pinned_tls = pin_node_to(tls_node, "93.184.216.34")
+        self.assertEqual(pinned_tls.server, "93.184.216.34")
+        self.assertEqual(pinned_tls.raw["tls"]["server_name"], "grpc.example")
+
+        captured = []
+
+        def fake_build_config(candidate, port):
+            captured.append(candidate)
+            return None
+
+        tester = SingBoxTester(sb_path=__file__, verified_ips={plain.fingerprint(): "93.184.216.34"})
+        with patch("core.tester.build_singbox_config", fake_build_config):
+            asyncio.run(tester.test_one(plain))
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].server, "node.example")
 
 
 class F05F12FlagPrefixTests(unittest.TestCase):

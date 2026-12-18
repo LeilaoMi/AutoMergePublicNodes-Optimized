@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from core.path_safety import UnsafePathError, confine_path
+from core.path_safety import UnsafePathError, confine_child_file, confine_path
 
 
 def smoothed_pass_rate(stats: dict[str, int]) -> float:
@@ -98,6 +98,13 @@ def load_source_dead_counts(output_dir: str) -> dict[str, int]:
     try:
         stats_path = confine_path(Path(output_dir) / "stats.json", must_exist=True)
     except UnsafePathError:
+        # --output-dir 可以指向工作目录/临时目录之外的可写目录（CLI 接受并正常写入）；
+        # 退回只允许读取该目录下直接的 stats.json，仍拒绝 .. 与符号链接逃逸。
+        try:
+            stats_path = confine_child_file(output_dir, "stats.json")
+        except UnsafePathError:
+            return {}
+    if not stats_path.is_file():
         return {}
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
