@@ -1,6 +1,6 @@
 # AutoNodes 每日报告
 
-生成时间：2026-12-19 05:33:31
+生成时间：2026-12-19 12:37:58
 
 ## 摘要
 
@@ -11,147 +11,131 @@
 | 健康源数量 | 86/87 |
 | 清理建议：禁用/降权 | 1/0 |
 | 清理建议：优先/观察 | 4/82 |
-| 原始节点数 | 79929 |
-| 去重后节点数 | 28804 |
+| 原始节点数 | 80641 |
+| 去重后节点数 | 29308 |
 | TCP 可达数 | 3000 |
-| 真测通过数 | 625 |
-| verified 输出数 | 71 |
+| 真测通过数 | 1525 |
+| verified 输出数 | 75 |
 | global 输出数 | 300 |
-| all 输出数 | 28804 |
+| all 输出数 | 29308 |
 | all 输出模式 | full |
 
 ## 阶段耗时
 
 | 阶段 | 秒 |
 | --- | --- |
-| china_check | 24.2 |
-| fetch | 9.3 |
+| china_check | 27.0 |
+| fetch | 9.1 |
 | generate | 15.5 |
-| geo | 1.7 |
-| probe | 105.1 |
-| real_test | 85.7 |
-| tcp | 57.1 |
-| write_verified | 0.1 |
+| geo | 1.5 |
+| probe | 101.5 |
+| real_test | 146.4 |
+| tcp | 57.8 |
+| write_verified | 0.0 |
 
 ## 协议通过率
 
 | 协议 | 已测 | 通过 | 失败 | 通过率 |
 | --- | --- | --- | --- | --- |
-| anytls | 1 | 1 | 0 | 100.0% |
-| hysteria2 | 17 | 17 | 0 | 100.0% |
-| shadowsocks | 169 | 163 | 6 | 96.4% |
-| socks | 1 | 0 | 1 | 0.0% |
-| vless | 551 | 444 | 107 | 80.6% |
+| hysteria2 | 15 | 13 | 2 | 86.7% |
+| shadowsocks | 1173 | 1111 | 62 | 94.7% |
+| trojan | 18 | 16 | 2 | 88.9% |
+| vless | 397 | 385 | 12 | 97.0% |
 
 ## 主要真测错误
 
 | 错误 | 数量 |
 | --- | --- |
-| test_one_timeout:15.0s | 60 |
-| speed:ClientOSError | 21 |
-| speed:TimeoutError | 7 |
-| 204:TimeoutError | 7 |
-| 204:ProxyError | 6 |
+| test_one_timeout:15.0s | 55 |
+| speed:TimeoutError | 9 |
 | 204:ClientOSError | 6 |
-| geo:ClientOSError | 3 |
-| speed:ProxyError | 1 |
-| latency-too-low:25.5ms | 1 |
-| geo:status | 1 |
-| speed:status | 1 |
+| 204:TimeoutError | 4 |
+| speed:ClientOSError | 3 |
+| speed:ClientPayloadError | 1 |
 
 ## TCP 预筛选错误
 
 | 错误 | 数量 |
 | --- | --- |
-| ResolutionError | 3912 |
-| TimeoutError | 3516 |
-| ConnectionRefusedError | 910 |
-| OSError | 241 |
-| SSRFBlocked | 4 |
+| ResolutionError | 4316 |
+| TimeoutError | 3381 |
+| ConnectionRefusedError | 864 |
+| OSError | 236 |
+| SSRFBlocked | 3 |
 
 ## 高评分订阅源
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过率 | 解析数 |
 | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 239 | 0.958 | 1989 |
-| Surfboard-tg-mixed | 1.0 | prefer | 68 | 0.985 | 8022 |
-| ermaozi | 0.972 | prefer | 20 | 1.0 | 444 |
-| mheidari-all | 0.825 | prefer | 402 | 0.746 | 15298 |
-| tg-LonUp_M | 0.406 | observe | 4 | 1.0 | 144 |
-| SoliSpirit-all | 0.335 | observe | 1 | 1.0 | 13221 |
+| mheidari-all | 1.0 | prefer | 611 | 0.939 | 16071 |
+| Au1rxx-base64 | 1.0 | prefer | 503 | 0.982 | 1987 |
+| Surfboard-tg-mixed | 1.0 | prefer | 467 | 0.931 | 8043 |
+| ermaozi | 0.806 | prefer | 15 | 1.0 | 452 |
+| tg-LonUp_M | 0.406 | observe | 4 | 1.0 | 149 |
+| SoliSpirit-all | 0.335 | observe | 1 | 1.0 | 13133 |
+| xiaoji235-airport-v2ray-all | 0.335 | observe | 1 | 1.0 | 6732 |
 | ninja-vless | 0.325 | observe | 1 | 1.0 | 1757 |
-| Pawdroid | 0.312 | observe | 2 | 1.0 | 20 |
-| xiaoji235-airport-v2ray-all | 0.287 | observe | 2 | 0.5 | 6732 |
-| 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | None | 4845 |
+| 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | None | 4778 |
+| MatinGhanbari-all-sub | 0.255 | observe | 0 | None | 3990 |
 
 ## 需关注订阅源
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过率 | 连续死亡 | 解析数 |
 | --- | --- | --- | --- | --- | --- | --- |
-| tg-Hope_Net | 0.0 | disable-candidate | 0 | None | 4 | 0 |
+| tg-Hope_Net | 0.0 | disable-candidate | 0 | None | 5 | 0 |
 | Mr8AHAL | 0.175 | observe | 0 | None | 0 | 1 |
 | ninja-hy2 | 0.175 | observe | 0 | None | 0 | 3 |
 | ninja-tuic | 0.175 | observe | 0 | None | 0 | 1 |
 | tg-Ahmedhamoomi_Servers | 0.175 | observe | 0 | None | 0 | 2 |
 | tg-BESTFORBEST66 | 0.175 | observe | 0 | None | 0 | 8 |
 | tg-DarkVPNpro | 0.175 | observe | 0 | None | 0 | 11 |
+| tg-DirectVPN | 0.175 | observe | 0 | None | 0 | 12 |
 | tg-GrizzlyVPN | 0.175 | observe | 0 | None | 0 | 1 |
-| tg-ISVvpn | 0.175 | observe | 0 | None | 0 | 9 |
-| tg-ShadowsocksM | 0.175 | observe | 0 | None | 0 | 8 |
+| tg-ISVvpn | 0.175 | observe | 0 | None | 0 | 6 |
 
 ## 订阅源清理建议
 
 | 分类 | 订阅源 | 评分 | 已测 | 通过率 | 连续死亡 | 原因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| disable | tg-Hope_Net | 0.0 | 0 | None | 4 | 连续死亡次数 >= 2 |
+| disable | tg-Hope_Net | 0.0 | 0 | None | 5 | 连续死亡次数 >= 2 |
 
 ## 真测通过率较低的订阅源
 
 | 订阅源 | 通过率 | 通过 | 失败 | 已测 |
 | --- | --- | --- | --- | --- |
-| xiaoji235-airport-v2ray-all | 0.5 | 1 | 1 | 2 |
-| mheidari-all | 0.746 | 300 | 102 | 402 |
-| Au1rxx-base64 | 0.958 | 229 | 10 | 239 |
-| Surfboard-tg-mixed | 0.985 | 67 | 1 | 68 |
+| Surfboard-tg-mixed | 0.931 | 435 | 32 | 467 |
+| mheidari-all | 0.939 | 574 | 37 | 611 |
+| Au1rxx-base64 | 0.982 | 494 | 9 | 503 |
+| xiaoji235-airport-v2ray-all | 1.0 | 1 | 0 | 1 |
 | SoliSpirit-all | 1.0 | 1 | 0 | 1 |
 | ninja-vless | 1.0 | 1 | 0 | 1 |
-| Pawdroid | 1.0 | 2 | 0 | 2 |
 | tg-LonUp_M | 1.0 | 4 | 0 | 4 |
-| ermaozi | 1.0 | 20 | 0 | 20 |
+| ermaozi | 1.0 | 15 | 0 | 15 |
 
 ## 解析节点数较高的订阅源
 
 | 订阅源 | 节点数 | 是否正常 | 耗时 | 连续死亡 |
 | --- | --- | --- | --- | --- |
-| mheidari-all | 15298 | yes | 5.87 | 0 |
-| SoliSpirit-all | 13221 | yes | 7.03 | 0 |
-| Surfboard-tg-mixed | 8022 | yes | 4.47 | 0 |
-| xiaoji235-airport-v2ray-all | 6732 | yes | 5.7 | 0 |
-| barry-far-vless | 5072 | yes | 4.68 | 0 |
-| Surfboard-tg-vless | 4863 | yes | 5.28 | 0 |
-| 10ium-ScrapeCategorize-Vless | 4845 | yes | 4.93 | 0 |
-| mahdibland-V2RayAggregator | 4601 | yes | 4.07 | 0 |
-| MatinGhanbari-all-sub | 3995 | yes | 5.07 | 0 |
-| Au1rxx-base64 | 1989 | yes | 3.71 | 0 |
+| mheidari-all | 16071 | yes | 7.01 | 0 |
+| SoliSpirit-all | 13133 | yes | 5.67 | 0 |
+| Surfboard-tg-mixed | 8043 | yes | 5.29 | 0 |
+| xiaoji235-airport-v2ray-all | 6732 | yes | 6.13 | 0 |
+| barry-far-vless | 5075 | yes | 4.6 | 0 |
+| Surfboard-tg-vless | 4905 | yes | 5.04 | 0 |
+| 10ium-ScrapeCategorize-Vless | 4778 | yes | 4.39 | 0 |
+| mahdibland-V2RayAggregator | 4601 | yes | 4.1 | 0 |
+| MatinGhanbari-all-sub | 3990 | yes | 4.79 | 0 |
+| Au1rxx-base64 | 1987 | yes | 0.42 | 0 |
 
 ## 趋势报警
 
-| 类型 | 信息 |
-| --- | --- |
-| real_ok_drop_50pct | real-test ok dropped from 1370 to 625 |
+无趋势报警。
 
 ## 健康报警
-
-### 低通过率协议
-| 协议 | 通过率 |
-| --- | --- |
-| socks | 0.0 |
 
 ### 真测错误报警
 | 错误 | 数量 |
 | --- | --- |
-| test_one_timeout | 60 |
-| speed | 30 |
-| 204 | 19 |
-| geo | 4 |
-| latency-too-low | 1 |
+| test_one_timeout | 55 |
+| speed | 13 |
+| 204 | 10 |
