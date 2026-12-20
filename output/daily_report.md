@@ -1,6 +1,6 @@
 # AutoNodes 每日报告
 
-生成时间：2026-12-19 21:34:29
+生成时间：2026-12-20 05:23:52
 
 ## 摘要
 
@@ -11,79 +11,79 @@
 | 健康源数量 | 86/87 |
 | 清理建议：禁用/降权 | 1/0 |
 | 清理建议：优先/观察 | 3/83 |
-| 原始节点数 | 81486 |
-| 去重后节点数 | 29064 |
+| 原始节点数 | 82060 |
+| 去重后节点数 | 29272 |
 | TCP 可达数 | 3000 |
-| 真测通过数 | 886 |
-| verified 输出数 | 88 |
+| 真测通过数 | 1585 |
+| verified 输出数 | 80 |
 | global 输出数 | 300 |
-| all 输出数 | 29064 |
+| all 输出数 | 29272 |
 | all 输出模式 | full |
 
 ## 阶段耗时
 
 | 阶段 | 秒 |
 | --- | --- |
-| china_check | 25.3 |
-| fetch | 6.1 |
-| generate | 9.3 |
-| geo | 1.5 |
-| probe | 70.3 |
-| real_test | 94.6 |
-| tcp | 61.6 |
+| china_check | 26.1 |
+| fetch | 8.2 |
+| generate | 10.3 |
+| geo | 1.4 |
+| probe | 73.7 |
+| real_test | 129.3 |
+| tcp | 58.4 |
 | write_verified | 0.0 |
 
 ## 协议通过率
 
 | 协议 | 已测 | 通过 | 失败 | 通过率 |
 | --- | --- | --- | --- | --- |
-| hysteria2 | 12 | 12 | 0 | 100.0% |
-| shadowsocks | 314 | 305 | 9 | 97.1% |
+| hysteria2 | 7 | 7 | 0 | 100.0% |
+| shadowsocks | 1198 | 1137 | 61 | 94.9% |
 | socks | 1 | 1 | 0 | 100.0% |
-| vless | 619 | 568 | 51 | 91.8% |
+| vless | 459 | 440 | 19 | 95.9% |
 
 ## 主要真测错误
 
 | 错误 | 数量 |
 | --- | --- |
-| test_one_timeout:15.0s | 42 |
-| speed:TimeoutError | 8 |
-| 204:TimeoutError | 5 |
+| test_one_timeout:15.0s | 52 |
+| speed:TimeoutError | 13 |
+| 204:ProxyError | 7 |
+| 204:ClientOSError | 4 |
 | speed:ClientOSError | 2 |
-| 204:ProxyError | 1 |
-| 204:ClientOSError | 1 |
-| geo:TimeoutError | 1 |
+| speed:ClientPayloadError | 1 |
+| speed:ProxyError | 1 |
 
 ## TCP 预筛选错误
 
 | 错误 | 数量 |
 | --- | --- |
-| ResolutionError | 5741 |
-| TimeoutError | 3136 |
-| ConnectionRefusedError | 791 |
-| OSError | 96 |
+| ResolutionError | 4117 |
+| TimeoutError | 3352 |
+| ConnectionRefusedError | 874 |
+| OSError | 235 |
 | SSRFBlocked | 3 |
 
 ## 高评分订阅源
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过率 | 解析数 |
 | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 396 | 0.975 | 1995 |
-| Surfboard-tg-mixed | 1.0 | prefer | 202 | 0.941 | 8363 |
-| mheidari-all | 0.968 | prefer | 346 | 0.89 | 15899 |
-| xiaoji235-airport-v2ray-all | 0.335 | observe | 1 | 1.0 | 6732 |
-| ninja-vless | 0.325 | observe | 1 | 1.0 | 1757 |
+| Surfboard-tg-mixed | 1.0 | prefer | 626 | 0.95 | 8465 |
+| mheidari-all | 1.0 | prefer | 566 | 0.943 | 16022 |
+| Au1rxx-base64 | 1.0 | prefer | 470 | 0.964 | 1994 |
+| xiaoji235-airport-v2ray-all | 0.391 | observe | 2 | 1.0 | 6732 |
+| tg-LonUp_M | 0.261 | observe | 1 | 1.0 | 157 |
 | 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | None | 4778 |
-| Au1rxx-clash | 0.255 | observe | 0 | None | 1995 |
-| MatinGhanbari-all-sub | 0.255 | observe | 0 | None | 3996 |
-| SoliSpirit-all | 0.255 | observe | 0 | None | 13567 |
-| Surfboard-tg-vless | 0.255 | observe | 0 | None | 4988 |
+| Au1rxx-clash | 0.255 | observe | 0 | None | 1994 |
+| MatinGhanbari-all-sub | 0.255 | observe | 0 | None | 3995 |
+| SoliSpirit-all | 0.255 | observe | 0 | None | 13626 |
+| Surfboard-tg-vless | 0.255 | observe | 0 | None | 5023 |
 
 ## 需关注订阅源
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过率 | 连续死亡 | 解析数 |
 | --- | --- | --- | --- | --- | --- | --- |
-| tg-Hope_Net | 0.0 | disable-candidate | 0 | None | 6 | 0 |
+| tg-Hope_Net | 0.0 | disable-candidate | 0 | None | 7 | 0 |
 | Mr8AHAL | 0.175 | observe | 0 | None | 0 | 1 |
 | ninja-hy2 | 0.175 | observe | 0 | None | 0 | 3 |
 | ninja-tuic | 0.175 | observe | 0 | None | 0 | 1 |
@@ -98,32 +98,32 @@
 
 | 分类 | 订阅源 | 评分 | 已测 | 通过率 | 连续死亡 | 原因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| disable | tg-Hope_Net | 0.0 | 0 | None | 6 | 连续死亡次数 >= 2 |
+| disable | tg-Hope_Net | 0.0 | 0 | None | 7 | 连续死亡次数 >= 2 |
 
 ## 真测通过率较低的订阅源
 
 | 订阅源 | 通过率 | 通过 | 失败 | 已测 |
 | --- | --- | --- | --- | --- |
-| mheidari-all | 0.89 | 308 | 38 | 346 |
-| Surfboard-tg-mixed | 0.941 | 190 | 12 | 202 |
-| Au1rxx-base64 | 0.975 | 386 | 10 | 396 |
-| xiaoji235-airport-v2ray-all | 1.0 | 1 | 0 | 1 |
-| ninja-vless | 1.0 | 1 | 0 | 1 |
+| mheidari-all | 0.943 | 534 | 32 | 566 |
+| Surfboard-tg-mixed | 0.95 | 595 | 31 | 626 |
+| Au1rxx-base64 | 0.964 | 453 | 17 | 470 |
+| tg-LonUp_M | 1.0 | 1 | 0 | 1 |
+| xiaoji235-airport-v2ray-all | 1.0 | 2 | 0 | 2 |
 
 ## 解析节点数较高的订阅源
 
 | 订阅源 | 节点数 | 是否正常 | 耗时 | 连续死亡 |
 | --- | --- | --- | --- | --- |
-| mheidari-all | 15899 | yes | 3.9 | 0 |
-| SoliSpirit-all | 13567 | yes | 3.07 | 0 |
-| Surfboard-tg-mixed | 8363 | yes | 2.76 | 0 |
-| xiaoji235-airport-v2ray-all | 6732 | yes | 2.16 | 0 |
-| barry-far-vless | 5190 | yes | 2.3 | 0 |
-| Surfboard-tg-vless | 4988 | yes | 2.63 | 0 |
-| 10ium-ScrapeCategorize-Vless | 4778 | yes | 2.43 | 0 |
-| mahdibland-V2RayAggregator | 4601 | yes | 2.14 | 0 |
-| MatinGhanbari-all-sub | 3996 | yes | 2.47 | 0 |
-| Au1rxx-base64 | 1995 | yes | 1.37 | 0 |
+| mheidari-all | 16022 | yes | 3.83 | 0 |
+| SoliSpirit-all | 13626 | yes | 2.66 | 0 |
+| Surfboard-tg-mixed | 8465 | yes | 3.45 | 0 |
+| xiaoji235-airport-v2ray-all | 6732 | yes | 3.11 | 0 |
+| barry-far-vless | 5223 | yes | 2.77 | 0 |
+| Surfboard-tg-vless | 5023 | yes | 2.42 | 0 |
+| 10ium-ScrapeCategorize-Vless | 4778 | yes | 2.31 | 0 |
+| mahdibland-V2RayAggregator | 4562 | yes | 2.14 | 0 |
+| MatinGhanbari-all-sub | 3995 | yes | 2.8 | 0 |
+| Au1rxx-base64 | 1994 | yes | 0.26 | 0 |
 
 ## 趋势报警
 
@@ -134,7 +134,6 @@
 ### 真测错误报警
 | 错误 | 数量 |
 | --- | --- |
-| test_one_timeout | 42 |
-| speed | 10 |
-| 204 | 7 |
-| geo | 1 |
+| test_one_timeout | 52 |
+| speed | 17 |
+| 204 | 11 |
