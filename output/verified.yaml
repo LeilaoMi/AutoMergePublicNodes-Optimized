@@ -3,38 +3,25 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇨🇦 [341.6ms +/-5ms] vless-2212161592
-  server: 178.93.212.214
-  port: 52014
-  type: vless
-  uuid: 652c1a22-1b2a-42f0-8b01-16de5ca99da3
-  udp: true
-  flow: xtls-rprx-vision
-  tls: true
-  servername: cloudflare.com
-  reality-opts:
-    public-key: JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s
-    short-id: d4b7e8c1a9f2b3e5
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-- name: 🇯🇵 [450.5ms +/-2ms] vless-2121156906
-  server: 139.162.91.137
+- name: 🇯🇵 [501.7ms +/-1ms] vless-2069911775
+  server: 139.162.91.182
   port: 443
   type: vless
-  uuid: 5e6575a1-459c-4077-ac3d-92dea966ad7c
+  uuid: b4ec7f6b-b41e-4018-9f76-19204e138db9
   udp: true
   tls: true
   servername: itunes.apple.com
   reality-opts:
-    public-key: 4LfX16VwHkHQzoZ04o2VnO85N1o_Y8OcoJwfYdfaIGw
-    short-id: 0c0c806b
+    public-key: k0o_QkU2gSE5m1a6tWbkkZ-Z28GTj30UHW8cHWCulzU
+    short-id: db1a5f5e
     support-x25519mlkem768: true
   client-fingerprint: chrome
   network: ws
   ws-opts:
     path: /ws
-    headers: {}
-- name: 🇯🇵 [453.9ms +/-1ms] vless-2107276051
+    headers:
+      Host: itunes.apple.com
+- name: 🇯🇵 [501.1ms +/-13ms] vless-2183559418
   server: 45.63.127.213
   port: 443
   type: vless
@@ -52,25 +39,7 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: 🇯🇵 [473.7ms +/-2ms] vless-2097913302
-  server: 139.162.91.235
-  port: 443
-  type: vless
-  uuid: df11261b-e25e-4dd5-8f41-752e00d53f00
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  reality-opts:
-    public-key: HiRJjG4A3cKRjmd2bfWtnU0Z32DzWxsytqFc88pCsDQ
-    short-id: 04bc2d25
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇯🇵 [531.4ms +/-15ms] vless-2097913337
+- name: 🇯🇵 [514.5ms +/-2ms] vless-2097913337
   server: 45.76.100.165
   port: 443
   type: vless
@@ -88,43 +57,112 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: '[261.3ms +/-0ms] 🇺🇸'
-  server: 158.173.4.9
-  port: 19999
-  type: ss
-  cipher: aes-256-gcm
-  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+- name: 🇵🇱 [517.9ms +/-2ms] vless-2186995229
+  server: 160.21.150.180
+  port: 2083
+  type: vless
+  uuid: e3a869b9-b2cd-4070-a209-0e7ada53de9c
   udp: true
+  network: grpc
+  grpc-opts:
+    grpc-service-name: service-26a089e89452
+- name: 🇺🇸 [445.9ms +/-5ms] 4Nika-267c44b99b
+  server: 172.235.51.71
+  port: 443
+  type: vless
+  uuid: 3c17ead6-201a-4fba-8246-6327b911a1be
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8
+    short-id: 4bf84b30
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: 🇭🇰 [484.0ms +/-7ms] vless-2188561302
+  server: 179.69.116.216
+  port: 2083
+  type: vless
+  uuid: f49f19c4-2c6c-42c7-8e28-89110daf3198
+  udp: true
+  network: grpc
+  grpc-opts:
+    grpc-service-name: service-b8141146c0a9
+- name: 🇯🇵 [452.3ms +/-6ms] 4Mohsen-f9a51031af
+  server: 139.162.91.137
+  port: 443
+  type: vless
+  uuid: 5e6575a1-459c-4077-ac3d-92dea966ad7c
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: 4LfX16VwHkHQzoZ04o2VnO85N1o_Y8OcoJwfYdfaIGw
+    short-id: 0c0c806b
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: '[453.7ms +/-2ms] 4Kian-0d3076f80d'
+  server: 139.162.91.209
+  port: 443
+  type: vless
+  uuid: 3bab6a50-6e9e-49b7-b3cb-35a8b698c99e
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: BGiNsUy2Ie9RV9oeisDR6dccAOXrUJuXK-9FfN4zI0c
+    short-id: 83fcd6d1
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
 proxy-groups:
 - name: 🚀 Proxy
   type: select
   proxies:
   - ♻️ Auto
   - 🇯🇵 日本
-  - 🇨🇦 [341.6ms +/-5ms] vless-2212161592
-  - 🇯🇵 [450.5ms +/-2ms] vless-2121156906
-  - 🇯🇵 [453.9ms +/-1ms] vless-2107276051
-  - 🇯🇵 [473.7ms +/-2ms] vless-2097913302
-  - 🇯🇵 [531.4ms +/-15ms] vless-2097913337
-  - '[261.3ms +/-0ms] 🇺🇸'
+  - 🇯🇵 [501.7ms +/-1ms] vless-2069911775
+  - 🇯🇵 [501.1ms +/-13ms] vless-2183559418
+  - 🇯🇵 [514.5ms +/-2ms] vless-2097913337
+  - 🇵🇱 [517.9ms +/-2ms] vless-2186995229
+  - 🇺🇸 [445.9ms +/-5ms] 4Nika-267c44b99b
+  - 🇭🇰 [484.0ms +/-7ms] vless-2188561302
+  - 🇯🇵 [452.3ms +/-6ms] 4Mohsen-f9a51031af
+  - '[453.7ms +/-2ms] 4Kian-0d3076f80d'
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇨🇦 [341.6ms +/-5ms] vless-2212161592
-  - 🇯🇵 [450.5ms +/-2ms] vless-2121156906
-  - 🇯🇵 [453.9ms +/-1ms] vless-2107276051
-  - 🇯🇵 [473.7ms +/-2ms] vless-2097913302
-  - 🇯🇵 [531.4ms +/-15ms] vless-2097913337
-  - '[261.3ms +/-0ms] 🇺🇸'
+  - 🇯🇵 [501.7ms +/-1ms] vless-2069911775
+  - 🇯🇵 [501.1ms +/-13ms] vless-2183559418
+  - 🇯🇵 [514.5ms +/-2ms] vless-2097913337
+  - 🇵🇱 [517.9ms +/-2ms] vless-2186995229
+  - 🇺🇸 [445.9ms +/-5ms] 4Nika-267c44b99b
+  - 🇭🇰 [484.0ms +/-7ms] vless-2188561302
+  - 🇯🇵 [452.3ms +/-6ms] 4Mohsen-f9a51031af
+  - '[453.7ms +/-2ms] 4Kian-0d3076f80d'
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 🇯🇵 日本
   type: url-test
   proxies:
-  - 🇯🇵 [450.5ms +/-2ms] vless-2121156906
-  - 🇯🇵 [453.9ms +/-1ms] vless-2107276051
-  - 🇯🇵 [473.7ms +/-2ms] vless-2097913302
-  - 🇯🇵 [531.4ms +/-15ms] vless-2097913337
+  - 🇯🇵 [501.7ms +/-1ms] vless-2069911775
+  - 🇯🇵 [501.1ms +/-13ms] vless-2183559418
+  - 🇯🇵 [514.5ms +/-2ms] vless-2097913337
+  - 🇯🇵 [452.3ms +/-6ms] 4Mohsen-f9a51031af
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
