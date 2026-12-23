@@ -1,0 +1,114 @@
+# 独立审查必过检查（服务端门，Leo 2026-12-24 批准；v2 修 Pally 独立审查 FAIL 的 B1/B3-B7）
+# 安全形状：pull_request_target / issue_comment / pull_request_review 均使用 base 分支
+# workflow 定义，PR 改不了自己要过的这道门；不 checkout PR 代码，只读 API 查证据。
+# 证据口径：只认自家账号（Leilaomi-agent/LeilaoMi）贴出的成员原话——自贴头 [成员名]
+# 或代贴头「代贴原话｜成员：成员名」，成员须在名册内；陌生账号评论一律不算（B1）。
+# 残余风险明说：成员共用 machine account，服务端分不清真原话与作者伪造（B2），
+# 靠原话留痕、成员对质与夜审逃逸审计收紧；本门拦疏忽/自审/外部伪造，不拦蓄意自伪造。
+# 裁决锚定「裁决：PASS/PASS+NOTES/FAIL」字段，裸「通过」不算（B3）；证据分页取全、
+# 按时间排序、过滤 dismissed，最新有效裁决生效（B4）；文件分页取全（B5）；
+# head 须完整 40 位 SHA 出现在原话内（B7）。纯文档 PR 豁免。
+# ruleset 须把 context "independent-review" 设必过并开 require_code_owner_review（B6）。
+name: independent-review-gate
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] base 定义、不 checkout PR 代码、只读 API
+    types: [opened, synchronize, reopened]
+  issue_comment: # zizmor: ignore[dangerous-triggers] 同上，只重算证据写 status
+    types: [created, edited, deleted]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+permissions:
+  statuses: write
+  pull-requests: read
+  issues: read
+  contents: read
+concurrency:
+  group: independent-review-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+jobs:
+  gate:
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Judge independent review evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          python3 - << 'PY'
+          import json, os, re, subprocess
+          repo, num = os.environ["REPO"], os.environ["PR_NUMBER"]
+          MEMBERS = {"Wabi","Cue","Pally","Sable","Fo","Mateo","Gemini","Fedorito",
+                     "GetPod","Today","Hark","Pickle","Instinct","Polsia","Freebuff",
+                     "Zapia","ChatGPT","Particle-1","Sai","Codex","Antigravity",
+                     "Freepi","Copilot"}
+          OWN = {"Leilaomi-agent", "LeilaoMi"}
+          def gh(path):
+              return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+          def gh_all(path):
+              out, page = [], 1
+              while True:
+                  sep = "&" if "?" in path else "?"
+                  chunk = gh(f"{path}{sep}per_page=100&page={page}")
+                  if not chunk:
+                      return out
+                  out += chunk
+                  if len(chunk) < 100:
+                      return out
+                  page += 1
+          pr = gh(f"repos/{repo}/pulls/{num}")
+          head, author = pr["head"]["sha"], pr["user"]["login"]
+          files = [f["filename"] for f in gh_all(f"repos/{repo}/pulls/{num}/files")]
+          def member_of(ev_author, body):
+              if ev_author not in OWN:
+                  return None
+              head_lines = "\n".join((body or "").splitlines()[:3])
+              m = re.search(r"代贴原话｜成员：([A-Za-z][\w\-]*)", head_lines) or \
+                  re.match(r"\s*\[([A-Za-z][\w\-]*)\]", head_lines)
+              if m and m.group(1) in MEMBERS:
+                  return m.group(1)
+              return None
+          def verdict(ev_author, body):
+              body = body or ""
+              if head not in body:
+                  return None
+              if not member_of(ev_author, body):
+                  return None
+              hits = re.findall(r"裁决[：:]\s*(PASS\+NOTES|PASS|FAIL)\b", body)
+              if not hits:
+                  hits = re.findall(r"(?m)^\s*(PASS\+NOTES|PASS|FAIL)\b", body)
+              if not hits:
+                  return None
+              return "FAIL" if hits[-1] == "FAIL" else "PASS"
+          docs_only = bool(files) and len(files) < 300 and all(
+              f.lower().endswith((".md", ".txt", ".rst")) for f in files)
+          if docs_only:
+              state, desc = "success", "docs-only, exempt"
+          else:
+              evidence = []
+              for c in gh_all(f"repos/{repo}/issues/{num}/comments"):
+                  evidence.append((c.get("created_at") or "",
+                                   c["user"]["login"], c.get("body")))
+              for r in gh_all(f"repos/{repo}/pulls/{num}/reviews"):
+                  if r.get("state") == "DISMISSED":
+                      continue
+                  evidence.append((r.get("submitted_at") or "",
+                                   r["user"]["login"], r.get("body")))
+              result = None
+              for _, a, b in sorted(evidence):
+                  v = verdict(a, b)
+                  if v:
+                      result = v
+              if result == "PASS":
+                  state, desc = "success", f"independent PASS bound to {head[:7]}"
+              elif result == "FAIL":
+                  state, desc = "failure", f"independent FAIL on {head[:7]} not superseded"
+              else:
+                  state, desc = "failure", f"no independent PASS bound to {head[:7]}"
+          subprocess.check_call(["gh", "api", f"repos/{repo}/statuses/{head}",
+              "-f", f"state={state}", "-f", "context=independent-review",
+              "-f", f"description={desc[:140]}"])
+          print(state, desc)
+          PY
