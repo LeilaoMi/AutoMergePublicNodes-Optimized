@@ -11,6 +11,9 @@ on:
       - 'core/**'
       - 'main.py'
       - 'config/**'
+      # deploy key 推送会触发 workflow（GITHUB_TOKEN 推送不会）：本任务会改写
+      # config/sources.yaml（audit 自动禁用源），排除它防自触发回环
+      - '!config/sources.yaml'
       - 'requirements.txt'
       - 'tools/**'
       - 'tests/**'
