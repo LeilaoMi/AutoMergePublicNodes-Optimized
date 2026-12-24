@@ -60,16 +60,16 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 | 指标 | 数值 |
 | --- | --- |
-| 更新时间 | 2026-12-23 22:06（北京时间） |
-| 订阅源（可用/总数） | 88/89 |
-| 原始节点 → 去重后 | 82763 → 29786 |
-| 送入测试 → 探活通过 → 真测通过 | 3000 → 1069 → 981 |
-| 国内可达 / 不可达 / 未知 | 8 / 515 / 445 |
-| 国内检查缓存命中 | 323 |
-| **verified 输出** | 8 |
+| 更新时间 | 2026-12-24 10:31（北京时间） |
+| 订阅源（可用/总数） | 86/89 |
+| 原始节点 → 去重后 | 80897 → 28781 |
+| 送入测试 → 探活通过 → 真测通过 | 3000 → 1393 → 1257 |
+| 国内可达 / 不可达 / 未知 | 5 / 610 / 638 |
+| 国内检查缓存命中 | 415 |
+| **verified 输出** | 5 |
 | **global 输出** | 300 |
-| all 全量池 | 29786 |
-| 本轮耗时 | 286.4 秒 |
+| all 全量池 | 28781 |
+| 本轮耗时 | 315.7 秒 |
 
 > 输出保护：无。完整报告见 `output/health_report.md`、`output/stats.json`。
 
@@ -77,21 +77,21 @@ https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/data/o
 
 | 评分 | 协议 | 延迟(ms) | 来源 |
 | --- | --- | --- | --- |
-| 101.69 | vless | 233.5 | Au1rxx-base64 |
-| 101.58 | vless | 234.9 | Au1rxx-base64 |
-| 101.57 | vless | 238.2 | Au1rxx-base64 |
-| 101.51 | vless | 241.0 | Au1rxx-base64 |
-| 101.51 | vless | 241.3 | Au1rxx-base64 |
+| 100.83 | vless | 252.2 | Au1rxx-base64 |
+| 100.78 | vless | 255.0 | Au1rxx-base64 |
+| 100.76 | vless | 252.8 | Au1rxx-base64 |
+| 100.74 | vless | 255.7 | Au1rxx-base64 |
+| 100.66 | vless | 259.6 | Au1rxx-base64 |
 
 ### Top 来源质量
 
 | 来源 | 评分 | 测试数 | 建议 |
 | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | 270 | prefer |
-| mheidari-all | 0.994 | 507 | prefer |
-| Surfboard-tg-mixed | 0.97 | 261 | prefer |
-| ermaozi | 0.707 | 12 | prefer |
-| Surfboard-tg-vless | 0.661 | 12 | observe |
+| Au1rxx-base64 | 1.0 | 350 | prefer |
+| Surfboard-tg-mixed | 1.0 | 64 | prefer |
+| mheidari-all | 0.954 | 972 | prefer |
+| xiaoji235-airport-v2ray-all | 0.391 | 2 | observe |
+| SoliSpirit-all | 0.335 | 1 | observe |
 
 <!-- AUTONODES_STATS_END -->
 

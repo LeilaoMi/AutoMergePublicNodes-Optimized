@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23 14:07:09",
+  "generated_at": "2026-12-24 02:31:35",
   "ok": true,
   "status": "warning",
   "prefixes": {
@@ -9,21 +9,22 @@
       "missing_files": [],
       "ok": true,
       "files": {
-        "json": 8283,
-        "yaml": 4987,
-        "urls": 2057,
-        "txt": 2744,
+        "json": 6658,
+        "yaml": 3864,
+        "urls": 1434,
+        "txt": 1912,
         "converter.md": 5599
       },
-      "url_count": 8,
-      "txt_url_count": 8,
-      "json_node_count": 8,
-      "yaml_proxy_count": 8,
+      "url_count": 5,
+      "txt_url_count": 5,
+      "json_node_count": 5,
+      "yaml_proxy_count": 5,
       "protocol_dist": {
-        "vless": 8
+        "vless": 5
       },
-      "region_group_count": 1,
+      "region_group_count": 2,
       "region_groups": [
+        "🇨🇦 加拿大",
         "🇯🇵 日本"
       ],
       "duplicate_json_tags": [],
@@ -36,29 +37,29 @@
       "missing_files": [],
       "ok": true,
       "files": {
-        "json": 10729503,
-        "yaml": 10387756,
-        "urls": 6498724,
-        "txt": 8664964,
+        "json": 10475387,
+        "yaml": 10148107,
+        "urls": 6386101,
+        "txt": 8514800,
         "converter.md": 5434
       },
-      "url_count": 29786,
-      "txt_url_count": 29786,
-      "json_node_count": 29700,
-      "yaml_proxy_count": 29786,
+      "url_count": 28781,
+      "txt_url_count": 28781,
+      "json_node_count": 28695,
+      "yaml_proxy_count": 28781,
       "protocol_dist": {
-        "hysteria2": 449,
-        "shadowsocks": 4923,
-        "trojan": 2046,
-        "vless": 15125,
-        "vmess": 6987,
-        "hysteria": 23,
+        "hysteria2": 422,
+        "shadowsocks": 4816,
+        "trojan": 1722,
+        "vless": 14580,
+        "vmess": 7000,
+        "hysteria": 19,
         "tuic": 10,
-        "socks": 39,
-        "anytls": 20,
-        "http": 78
+        "socks": 31,
+        "anytls": 21,
+        "http": 74
       },
-      "region_group_count": 80,
+      "region_group_count": 81,
       "region_groups": [
         "其他",
         "🇦🇪 其他",
@@ -69,6 +70,7 @@
         "🇦🇺 澳大利亚",
         "🇦🇿 其他",
         "🇧🇦 其他",
+        "🇧🇩 其他",
         "🇧🇪 其他",
         "🇧🇬 其他",
         "🇧🇷 巴西",
@@ -147,112 +149,133 @@
     }
   },
   "strategy": {
-    "all_json_nodes": 29700,
-    "all_compare_nodes": 29700,
-    "verified_json_nodes": 8,
+    "all_json_nodes": 28695,
+    "all_compare_nodes": 28695,
+    "verified_json_nodes": 5,
     "all_contains_at_least_verified_count": true,
     "note": "all.* 来自去重池；verified.* 来自质量过滤/TCP/真测后的 Top N。light 模式下 all_compare_nodes 使用 all.urls 数量。"
   },
   "stats_summary": {
-    "nodes_raw": 82763,
-    "nodes_dedup": 29786,
-    "nodes_real_ok": 981
+    "nodes_raw": 80897,
+    "nodes_dedup": 28781,
+    "nodes_real_ok": 1257
   },
   "rankings": {
     "protocol_best": [
       {
+        "name": "trojan",
+        "pass": 5,
+        "fail": 0,
+        "total": 5,
+        "pass_rate": 1.0
+      },
+      {
         "name": "socks",
-        "pass": 6,
+        "pass": 1,
         "fail": 0,
-        "total": 6,
+        "total": 1,
         "pass_rate": 1.0
-      },
-      {
-        "name": "anytls",
-        "pass": 4,
-        "fail": 0,
-        "total": 4,
-        "pass_rate": 1.0
-      },
-      {
-        "name": "vless",
-        "pass": 760,
-        "fail": 59,
-        "total": 819,
-        "pass_rate": 0.928
       },
       {
         "name": "shadowsocks",
-        "pass": 206,
-        "fail": 28,
-        "total": 234,
-        "pass_rate": 0.88
+        "pass": 504,
+        "fail": 16,
+        "total": 520,
+        "pass_rate": 0.969
+      },
+      {
+        "name": "vless",
+        "pass": 736,
+        "fail": 115,
+        "total": 851,
+        "pass_rate": 0.865
       },
       {
         "name": "hysteria2",
-        "pass": 5,
+        "pass": 9,
+        "fail": 3,
+        "total": 12,
+        "pass_rate": 0.75
+      },
+      {
+        "name": "anytls",
+        "pass": 2,
         "fail": 1,
-        "total": 6,
-        "pass_rate": 0.833
+        "total": 3,
+        "pass_rate": 0.667
+      },
+      {
+        "name": "vmess",
+        "pass": 0,
+        "fail": 1,
+        "total": 1,
+        "pass_rate": 0.0
       }
     ],
     "protocol_worst": [
       {
-        "name": "hysteria2",
-        "pass": 5,
+        "name": "vmess",
+        "pass": 0,
         "fail": 1,
-        "total": 6,
-        "pass_rate": 0.833
-      },
-      {
-        "name": "shadowsocks",
-        "pass": 206,
-        "fail": 28,
-        "total": 234,
-        "pass_rate": 0.88
-      },
-      {
-        "name": "vless",
-        "pass": 760,
-        "fail": 59,
-        "total": 819,
-        "pass_rate": 0.928
+        "total": 1,
+        "pass_rate": 0.0
       },
       {
         "name": "anytls",
-        "pass": 4,
-        "fail": 0,
-        "total": 4,
-        "pass_rate": 1.0
+        "pass": 2,
+        "fail": 1,
+        "total": 3,
+        "pass_rate": 0.667
+      },
+      {
+        "name": "hysteria2",
+        "pass": 9,
+        "fail": 3,
+        "total": 12,
+        "pass_rate": 0.75
+      },
+      {
+        "name": "vless",
+        "pass": 736,
+        "fail": 115,
+        "total": 851,
+        "pass_rate": 0.865
+      },
+      {
+        "name": "shadowsocks",
+        "pass": 504,
+        "fail": 16,
+        "total": 520,
+        "pass_rate": 0.969
       },
       {
         "name": "socks",
-        "pass": 6,
+        "pass": 1,
         "fail": 0,
-        "total": 6,
+        "total": 1,
+        "pass_rate": 1.0
+      },
+      {
+        "name": "trojan",
+        "pass": 5,
+        "fail": 0,
+        "total": 5,
         "pass_rate": 1.0
       }
     ],
     "source_best": [
       {
-        "name": "ermaozi",
-        "pass": 12,
-        "fail": 0,
-        "total": 12,
-        "pass_rate": 1.0
-      },
-      {
         "name": "ermaozi-get_subscribe",
-        "pass": 4,
+        "pass": 2,
         "fail": 0,
-        "total": 4,
+        "total": 2,
         "pass_rate": 1.0
       },
       {
         "name": "xiaoji235-airport-v2ray-all",
-        "pass": 1,
+        "pass": 2,
         "fail": 0,
-        "total": 1,
+        "total": 2,
         "pass_rate": 1.0
       },
       {
@@ -263,35 +286,35 @@
         "pass_rate": 1.0
       },
       {
-        "name": "Au1rxx-base64",
-        "pass": 256,
-        "fail": 14,
-        "total": 270,
-        "pass_rate": 0.948
+        "name": "ninja-vless",
+        "pass": 1,
+        "fail": 0,
+        "total": 1,
+        "pass_rate": 1.0
       },
       {
-        "name": "mheidari-all",
-        "pass": 464,
-        "fail": 43,
-        "total": 507,
-        "pass_rate": 0.915
+        "name": "Au1rxx-base64",
+        "pass": 339,
+        "fail": 11,
+        "total": 350,
+        "pass_rate": 0.969
       },
       {
         "name": "Surfboard-tg-mixed",
-        "pass": 233,
-        "fail": 28,
-        "total": 261,
-        "pass_rate": 0.893
-      },
-      {
-        "name": "Surfboard-tg-vless",
-        "pass": 10,
+        "pass": 62,
         "fail": 2,
-        "total": 12,
-        "pass_rate": 0.833
+        "total": 64,
+        "pass_rate": 0.969
       },
       {
-        "name": "tg-V2SayFree",
+        "name": "mheidari-all",
+        "pass": 850,
+        "fail": 122,
+        "total": 972,
+        "pass_rate": 0.874
+      },
+      {
+        "name": "tg-LonUp_M",
         "pass": 0,
         "fail": 1,
         "total": 1,
@@ -300,46 +323,32 @@
     ],
     "source_worst": [
       {
-        "name": "tg-V2SayFree",
+        "name": "tg-LonUp_M",
         "pass": 0,
         "fail": 1,
         "total": 1,
         "pass_rate": 0.0
       },
       {
-        "name": "Surfboard-tg-vless",
-        "pass": 10,
-        "fail": 2,
-        "total": 12,
-        "pass_rate": 0.833
+        "name": "mheidari-all",
+        "pass": 850,
+        "fail": 122,
+        "total": 972,
+        "pass_rate": 0.874
       },
       {
         "name": "Surfboard-tg-mixed",
-        "pass": 233,
-        "fail": 28,
-        "total": 261,
-        "pass_rate": 0.893
-      },
-      {
-        "name": "mheidari-all",
-        "pass": 464,
-        "fail": 43,
-        "total": 507,
-        "pass_rate": 0.915
+        "pass": 62,
+        "fail": 2,
+        "total": 64,
+        "pass_rate": 0.969
       },
       {
         "name": "Au1rxx-base64",
-        "pass": 256,
-        "fail": 14,
-        "total": 270,
-        "pass_rate": 0.948
-      },
-      {
-        "name": "xiaoji235-airport-v2ray-all",
-        "pass": 1,
-        "fail": 0,
-        "total": 1,
-        "pass_rate": 1.0
+        "pass": 339,
+        "fail": 11,
+        "total": 350,
+        "pass_rate": 0.969
       },
       {
         "name": "SoliSpirit-all",
@@ -349,140 +358,132 @@
         "pass_rate": 1.0
       },
       {
-        "name": "ermaozi-get_subscribe",
-        "pass": 4,
+        "name": "ninja-vless",
+        "pass": 1,
         "fail": 0,
-        "total": 4,
+        "total": 1,
         "pass_rate": 1.0
       },
       {
-        "name": "ermaozi",
-        "pass": 12,
+        "name": "ermaozi-get_subscribe",
+        "pass": 2,
         "fail": 0,
-        "total": 12,
+        "total": 2,
+        "pass_rate": 1.0
+      },
+      {
+        "name": "xiaoji235-airport-v2ray-all",
+        "pass": 2,
+        "fail": 0,
+        "total": 2,
         "pass_rate": 1.0
       }
     ],
     "source_score_best": [
       {
         "score": 1.0,
-        "pass_rate": 0.948,
-        "smoothed_pass_rate": 0.945,
-        "pass": 256,
-        "fail": 14,
-        "tested": 270,
-        "parsed_nodes": 1994,
+        "pass_rate": 0.969,
+        "smoothed_pass_rate": 0.966,
+        "pass": 339,
+        "fail": 11,
+        "tested": 350,
+        "parsed_nodes": 1993,
         "consecutive_dead": 0,
         "recommendation": "prefer",
         "url_digest": "26c4b656bc5399f5",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "Au1rxx-base64"
       },
       {
-        "score": 0.994,
-        "pass_rate": 0.915,
-        "smoothed_pass_rate": 0.914,
-        "pass": 464,
-        "fail": 43,
-        "tested": 507,
-        "parsed_nodes": 16888,
-        "consecutive_dead": 0,
-        "recommendation": "prefer",
-        "url_digest": "614e4787e18a54bf",
-        "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "mheidari-all"
-      },
-      {
-        "score": 0.97,
-        "pass_rate": 0.893,
-        "smoothed_pass_rate": 0.89,
-        "pass": 233,
-        "fail": 28,
-        "tested": 261,
-        "parsed_nodes": 7556,
+        "score": 1.0,
+        "pass_rate": 0.969,
+        "smoothed_pass_rate": 0.955,
+        "pass": 62,
+        "fail": 2,
+        "tested": 64,
+        "parsed_nodes": 7528,
         "consecutive_dead": 0,
         "recommendation": "prefer",
         "url_digest": "c26da5ecea1de831",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "Surfboard-tg-mixed"
       },
       {
-        "score": 0.707,
-        "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.929,
-        "pass": 12,
-        "fail": 0,
-        "tested": 12,
-        "parsed_nodes": 499,
+        "score": 0.954,
+        "pass_rate": 0.874,
+        "smoothed_pass_rate": 0.874,
+        "pass": 850,
+        "fail": 122,
+        "tested": 972,
+        "parsed_nodes": 16988,
         "consecutive_dead": 0,
         "recommendation": "prefer",
-        "url_digest": "d5d88452f7cb23eb",
+        "url_digest": "614e4787e18a54bf",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "ermaozi"
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "mheidari-all"
       },
       {
-        "score": 0.661,
-        "pass_rate": 0.833,
-        "smoothed_pass_rate": 0.786,
-        "pass": 10,
-        "fail": 2,
-        "tested": 12,
-        "parsed_nodes": 4398,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "url_digest": "d8f8ef3b92924d0e",
-        "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "Surfboard-tg-vless"
-      },
-      {
-        "score": 0.418,
+        "score": 0.391,
         "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.833,
-        "pass": 4,
+        "smoothed_pass_rate": 0.75,
+        "pass": 2,
         "fail": 0,
-        "tested": 4,
-        "parsed_nodes": 450,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "url_digest": "77b08b58c353b4bf",
-        "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "ermaozi-get_subscribe"
-      },
-      {
-        "score": 0.335,
-        "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.667,
-        "pass": 1,
-        "fail": 0,
-        "tested": 1,
-        "parsed_nodes": 14349,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "url_digest": "868c7dba1c83a9f2",
-        "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "SoliSpirit-all"
-      },
-      {
-        "score": 0.335,
-        "pass_rate": 1.0,
-        "smoothed_pass_rate": 0.667,
-        "pass": 1,
-        "fail": 0,
-        "tested": 1,
+        "tested": 2,
         "parsed_nodes": 6732,
         "consecutive_dead": 0,
         "recommendation": "observe",
         "url_digest": "83c2434b496cc88d",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "xiaoji235-airport-v2ray-all"
+      },
+      {
+        "score": 0.335,
+        "pass_rate": 1.0,
+        "smoothed_pass_rate": 0.667,
+        "pass": 1,
+        "fail": 0,
+        "tested": 1,
+        "parsed_nodes": 14000,
+        "consecutive_dead": 0,
+        "recommendation": "observe",
+        "url_digest": "868c7dba1c83a9f2",
+        "last_fetch_error": "",
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "SoliSpirit-all"
+      },
+      {
+        "score": 0.325,
+        "pass_rate": 1.0,
+        "smoothed_pass_rate": 0.667,
+        "pass": 1,
+        "fail": 0,
+        "tested": 1,
+        "parsed_nodes": 1757,
+        "consecutive_dead": 0,
+        "recommendation": "observe",
+        "url_digest": "4c9bc377c155a541",
+        "last_fetch_error": "",
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "ninja-vless"
+      },
+      {
+        "score": 0.324,
+        "pass_rate": 1.0,
+        "smoothed_pass_rate": 0.75,
+        "pass": 2,
+        "fail": 0,
+        "tested": 2,
+        "parsed_nodes": 321,
+        "consecutive_dead": 0,
+        "recommendation": "observe",
+        "url_digest": "77b08b58c353b4bf",
+        "last_fetch_error": "",
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "ermaozi-get_subscribe"
       },
       {
         "score": 0.255,
@@ -496,7 +497,7 @@
         "recommendation": "observe",
         "url_digest": "a4bc28f4de51ce0a",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "10ium-ScrapeCategorize-Vless"
       },
       {
@@ -506,13 +507,28 @@
         "pass": 0,
         "fail": 0,
         "tested": 0,
-        "parsed_nodes": 1994,
+        "parsed_nodes": 1993,
         "consecutive_dead": 0,
         "recommendation": "observe",
         "url_digest": "5104dd5ed3f57b0e",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "Au1rxx-clash"
+      },
+      {
+        "score": 0.255,
+        "pass_rate": null,
+        "smoothed_pass_rate": 0.5,
+        "pass": 0,
+        "fail": 0,
+        "tested": 0,
+        "parsed_nodes": 3994,
+        "consecutive_dead": 0,
+        "recommendation": "observe",
+        "url_digest": "d2099010f598f758",
+        "last_fetch_error": "",
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "MatinGhanbari-all-sub"
       }
     ],
     "source_score_worst": [
@@ -524,27 +540,57 @@
         "fail": 0,
         "tested": 0,
         "parsed_nodes": 0,
-        "consecutive_dead": 8,
+        "consecutive_dead": 9,
         "recommendation": "disable-candidate",
         "url_digest": "2db003cbb8704b75",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "tg-golestan_vpn"
       },
       {
-        "score": 0.129,
+        "score": 0.025,
+        "pass_rate": null,
+        "smoothed_pass_rate": 0.5,
+        "pass": 0,
+        "fail": 0,
+        "tested": 0,
+        "parsed_nodes": 0,
+        "consecutive_dead": 1,
+        "recommendation": "observe",
+        "url_digest": "0d5db52b5daf1ff4",
+        "last_fetch_error": "HTTP 404",
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "moneyfly1-collectSub"
+      },
+      {
+        "score": 0.025,
+        "pass_rate": null,
+        "smoothed_pass_rate": 0.5,
+        "pass": 0,
+        "fail": 0,
+        "tested": 0,
+        "parsed_nodes": 0,
+        "consecutive_dead": 1,
+        "recommendation": "observe",
+        "url_digest": "b8d4cea203896b52",
+        "last_fetch_error": "",
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "tg-ISVvpn"
+      },
+      {
+        "score": 0.133,
         "pass_rate": 0.0,
         "smoothed_pass_rate": 0.333,
         "pass": 0,
         "fail": 1,
         "tested": 1,
-        "parsed_nodes": 26,
+        "parsed_nodes": 136,
         "consecutive_dead": 0,
         "recommendation": "observe",
-        "url_digest": "202abe3cdc95b8e5",
+        "url_digest": "c744b4fd60b03649",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "tg-V2SayFree"
+        "last_observed_at": "2026-12-24 02:26:02",
+        "name": "tg-LonUp_M"
       },
       {
         "score": 0.175,
@@ -558,7 +604,7 @@
         "recommendation": "observe",
         "url_digest": "52671df7d58b00c7",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "Mr8AHAL"
       },
       {
@@ -568,12 +614,12 @@
         "pass": 0,
         "fail": 0,
         "tested": 0,
-        "parsed_nodes": 6,
+        "parsed_nodes": 11,
         "consecutive_dead": 0,
         "recommendation": "observe",
         "url_digest": "dca83f2b40d2c4c7",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "Pawdroid"
       },
       {
@@ -588,7 +634,7 @@
         "recommendation": "observe",
         "url_digest": "ef946cd4764f5e12",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "ninja-hy2"
       },
       {
@@ -603,7 +649,7 @@
         "recommendation": "observe",
         "url_digest": "b69ea8da37453e23",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "ninja-tuic"
       },
       {
@@ -618,7 +664,7 @@
         "recommendation": "observe",
         "url_digest": "f1c75a816b7618ce",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "tg-Ahmedhamoomi_Servers"
       },
       {
@@ -633,38 +679,8 @@
         "recommendation": "observe",
         "url_digest": "5ab97e13d3c67e56",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "tg-BESTFORBEST66"
-      },
-      {
-        "score": 0.175,
-        "pass_rate": null,
-        "smoothed_pass_rate": 0.5,
-        "pass": 0,
-        "fail": 0,
-        "tested": 0,
-        "parsed_nodes": 11,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "url_digest": "b8a6c856509803ec",
-        "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "tg-DarkVPNpro"
-      },
-      {
-        "score": 0.175,
-        "pass_rate": null,
-        "smoothed_pass_rate": 0.5,
-        "pass": 0,
-        "fail": 0,
-        "tested": 0,
-        "parsed_nodes": 12,
-        "consecutive_dead": 0,
-        "recommendation": "observe",
-        "url_digest": "2dfd399ae409e5f5",
-        "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
-        "name": "tg-DirectVPN"
       }
     ]
   },
@@ -677,22 +693,22 @@
         "dynamic": false,
         "ok": true,
         "nodes": 0,
-        "bytes": 139236,
-        "duration": 1.82,
+        "bytes": 139239,
+        "duration": 1.35,
         "error": "",
-        "consecutive_dead": 8
+        "consecutive_dead": 9
       }
     ],
     "suggestion_summary": {
       "disable": 1,
       "downweight": 0,
-      "prefer": 4,
-      "observe": 84
+      "prefer": 3,
+      "observe": 85
     },
     "disable_count": 1,
     "downweight_count": 0,
-    "prefer_count": 4,
-    "observe_count": 84,
+    "prefer_count": 3,
+    "observe_count": 85,
     "disable_suggestions": [
       {
         "name": "tg-golestan_vpn",
@@ -702,7 +718,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 8,
+        "consecutive_dead": 9,
         "reason": "连续死亡次数 >= 2",
         "url_digest": "2db003cbb8704b75"
       }
@@ -710,17 +726,22 @@
     "downweight_suggestions": []
   },
   "alerts": {
-    "low_pass_protocols": [],
+    "low_pass_protocols": [
+      {
+        "protocol": "vmess",
+        "pass_rate": 0.0
+      }
+    ],
     "real_test_errors": {
-      "204": 14,
-      "geo": 2,
-      "speed": 29,
-      "test_one_timeout": 43
+      "204": 10,
+      "speed": 42,
+      "test_one_timeout": 80,
+      "geo": 4
     },
     "tcp_errors": {
-      "ResolutionError": 4455,
-      "ConnectionRefusedError": 860,
-      "TimeoutError": 3388,
+      "ResolutionError": 4502,
+      "ConnectionRefusedError": 780,
+      "TimeoutError": 2967,
       "OSError": 243,
       "SSRFBlocked": 3
     },
@@ -733,11 +754,11 @@
         "fail": 0,
         "tested": 0,
         "parsed_nodes": 0,
-        "consecutive_dead": 8,
+        "consecutive_dead": 9,
         "recommendation": "disable-candidate",
         "url_digest": "2db003cbb8704b75",
         "last_fetch_error": "",
-        "last_observed_at": "2026-12-23 14:02:08",
+        "last_observed_at": "2026-12-24 02:26:02",
         "name": "tg-golestan_vpn"
       }
     ],
@@ -750,7 +771,7 @@
         "tested": 0,
         "pass_rate": null,
         "parsed_nodes": 0,
-        "consecutive_dead": 8,
+        "consecutive_dead": 9,
         "reason": "连续死亡次数 >= 2",
         "url_digest": "2db003cbb8704b75"
       }
