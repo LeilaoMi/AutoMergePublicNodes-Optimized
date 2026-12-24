@@ -11,6 +11,9 @@ on:
       - 'core/**'
       - 'main.py'
       - 'config/**'
+      # deploy key 推送会触发 workflow（GITHUB_TOKEN 推送不会）：本任务会改写
+      # config/sources.yaml（audit 自动禁用源），排除它防自触发回环
+      - '!config/sources.yaml'
       - 'requirements.txt'
       - 'tools/**'
       - 'tests/**'
@@ -52,6 +55,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] 该任务需要推送提交
+        with:
+          # 定时任务数据提交直推 main：用 deploy key 身份推送（ruleset DeployKey bypass），
+          # GITHUB_TOKEN 直推会被 protect-default-branch 的 PR 要求拒绝（GH013）。
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
 
       - name: Restore state from data branch
         # 大文件（全量池、geo 缓存、稳定性历史）放在 data 分支，每轮只保留一个提交，不再撑大 main 的历史
