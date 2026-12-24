@@ -1,6 +1,6 @@
 # 订阅源质量评分
 
-生成时间：2026-12-24 02:31:19
+生成时间：2026-12-24 06:30:24
 
 ## 摘要
 
@@ -8,17 +8,17 @@
 | --- | --- |
 | 已评分订阅源总数 | 89 |
 | 建议优先 | 3 |
-| 继续观察 | 85 |
+| 继续观察 | 83 |
 | 建议降权 | 0 |
-| 建议禁用 | 1 |
+| 建议禁用 | 3 |
 
 ## 建议优先
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 350 | 339 | 11 | 0.969 | 1993 | 0 |
-| Surfboard-tg-mixed | 1.0 | prefer | 64 | 62 | 2 | 0.969 | 7528 | 0 |
-| mheidari-all | 0.954 | prefer | 972 | 850 | 122 | 0.874 | 16988 | 0 |
+| mheidari-all | 1.0 | prefer | 807 | 778 | 29 | 0.964 | 17282 | 0 |
+| Surfboard-tg-mixed | 1.0 | prefer | 641 | 611 | 30 | 0.953 | 7588 | 0 |
+| Au1rxx-base64 | 1.0 | prefer | 529 | 512 | 17 | 0.968 | 1994 | 0 |
 
 ## 建议降权
 
@@ -28,51 +28,53 @@
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tg-golestan_vpn | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 9 |
+| moneyfly1-collectSub | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 2 |
+| tg-ISVvpn | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 2 |
+| tg-golestan_vpn | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 10 |
 
 ## 综合前 30
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 350 | 339 | 11 | 0.969 | 1993 | 0 |
-| Surfboard-tg-mixed | 1.0 | prefer | 64 | 62 | 2 | 0.969 | 7528 | 0 |
-| mheidari-all | 0.954 | prefer | 972 | 850 | 122 | 0.874 | 16988 | 0 |
+| mheidari-all | 1.0 | prefer | 807 | 778 | 29 | 0.964 | 17282 | 0 |
+| Surfboard-tg-mixed | 1.0 | prefer | 641 | 611 | 30 | 0.953 | 7588 | 0 |
+| Au1rxx-base64 | 1.0 | prefer | 529 | 512 | 17 | 0.968 | 1994 | 0 |
 | xiaoji235-airport-v2ray-all | 0.391 | observe | 2 | 2 | 0 | 1.0 | 6732 | 0 |
-| SoliSpirit-all | 0.335 | observe | 1 | 1 | 0 | 1.0 | 14000 | 0 |
-| ninja-vless | 0.325 | observe | 1 | 1 | 0 | 1.0 | 1757 | 0 |
-| ermaozi-get_subscribe | 0.324 | observe | 2 | 2 | 0 | 1.0 | 321 | 0 |
+| SoliSpirit-all | 0.335 | observe | 1 | 1 | 0 | 1.0 | 14363 | 0 |
+| tg-LonUp_M | 0.261 | observe | 1 | 1 | 0 | 1.0 | 139 | 0 |
+| tg-oneclickvpnkeys | 0.256 | observe | 1 | 1 | 0 | 1.0 | 32 | 0 |
+| tg-V2SayFree | 0.256 | observe | 1 | 1 | 0 | 1.0 | 26 | 0 |
 | 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | 0 | 0 | None | 4834 | 0 |
 | mahdibland-V2RayAggregator | 0.255 | observe | 0 | 0 | 0 | None | 4659 | 0 |
-| barry-far-vless | 0.255 | observe | 0 | 0 | 0 | None | 4535 | 0 |
-| Surfboard-tg-vless | 0.255 | observe | 0 | 0 | 0 | None | 4336 | 0 |
-| MatinGhanbari-all-sub | 0.255 | observe | 0 | 0 | 0 | None | 3994 | 0 |
-| Au1rxx-clash | 0.255 | observe | 0 | 0 | 0 | None | 1993 | 0 |
+| barry-far-vless | 0.255 | observe | 0 | 0 | 0 | None | 4541 | 0 |
+| Surfboard-tg-vless | 0.255 | observe | 0 | 0 | 0 | None | 4357 | 0 |
+| MatinGhanbari-all-sub | 0.255 | observe | 0 | 0 | 0 | None | 3995 | 0 |
+| Au1rxx-clash | 0.255 | observe | 0 | 0 | 0 | None | 1994 | 0 |
+| ninja-vless | 0.245 | observe | 0 | 0 | 0 | None | 1757 | 0 |
 | 10ium-HighSpeed | 0.209 | observe | 0 | 0 | 0 | None | 839 | 0 |
-| lorenzazy7kenyon-clash | 0.2 | observe | 0 | 0 | 0 | None | 630 | 0 |
-| lorenzazy7kenyon-v2ray-base64 | 0.2 | observe | 0 | 0 | 0 | None | 630 | 0 |
+| lorenzazy7kenyon-clash | 0.196 | observe | 0 | 0 | 0 | None | 519 | 0 |
+| lorenzazy7kenyon-v2ray-base64 | 0.196 | observe | 0 | 0 | 0 | None | 519 | 0 |
 | barry-far-Sub2 | 0.195 | observe | 0 | 0 | 0 | None | 500 | 0 |
-| barry-far-Sub1 | 0.194 | observe | 0 | 0 | 0 | None | 482 | 0 |
-| chromego_merge | 0.191 | observe | 0 | 0 | 0 | None | 390 | 0 |
-| ermaozi | 0.19 | observe | 0 | 0 | 0 | None | 386 | 0 |
-| SoliSpirit-all_configs | 0.186 | observe | 0 | 0 | 0 | None | 268 | 0 |
+| barry-far-Sub1 | 0.194 | observe | 0 | 0 | 0 | None | 481 | 0 |
+| chromego_merge | 0.19 | observe | 0 | 0 | 0 | None | 386 | 0 |
+| ermaozi-get_subscribe | 0.188 | observe | 0 | 0 | 0 | None | 321 | 0 |
+| SoliSpirit-all_configs | 0.186 | observe | 0 | 0 | 0 | None | 281 | 0 |
 | tg-V2RAYProxy | 0.184 | observe | 0 | 0 | 0 | None | 217 | 0 |
 | ts-sf-Fly | 0.183 | observe | 0 | 0 | 0 | None | 201 | 0 |
+| MatinGhanbari-super-sub | 0.183 | observe | 0 | 0 | 0 | None | 200 | 0 |
 | ts-sf | 0.183 | observe | 0 | 0 | 0 | None | 200 | 0 |
-| MatinGhanbari-super-sub | 0.183 | observe | 0 | 0 | 0 | None | 199 | 0 |
+| tg-Farah_VPN | 0.183 | observe | 0 | 0 | 0 | None | 197 | 0 |
 | peasoft-NoMoreWalls | 0.183 | observe | 0 | 0 | 0 | None | 193 | 0 |
-| tg-Farah_VPN | 0.183 | observe | 0 | 0 | 0 | None | 193 | 0 |
 | roosterkid-openproxylist-v2ray | 0.181 | observe | 0 | 0 | 0 | None | 150 | 0 |
-| tg-prrofile_purple | 0.181 | observe | 0 | 0 | 0 | None | 142 | 0 |
-| tg-ConfigV2rayNG | 0.18 | observe | 0 | 0 | 0 | None | 128 | 0 |
 
 ## 综合后 30
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过 | 失败 | 通过率 | 解析数 | 连续死亡 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tg-golestan_vpn | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 9 |
-| moneyfly1-collectSub | 0.025 | observe | 0 | 0 | 0 | None | 0 | 1 |
-| tg-ISVvpn | 0.025 | observe | 0 | 0 | 0 | None | 0 | 1 |
-| tg-LonUp_M | 0.133 | observe | 1 | 0 | 1 | 0.0 | 136 | 0 |
+| moneyfly1-collectSub | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 2 |
+| tg-ISVvpn | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 2 |
+| tg-golestan_vpn | 0.0 | disable-candidate | 0 | 0 | 0 | None | 0 | 10 |
+| ermaozi | 0.143 | observe | 1 | 0 | 1 | 0.0 | 386 | 0 |
 | Mr8AHAL | 0.175 | observe | 0 | 0 | 0 | None | 1 | 0 |
 | ninja-tuic | 0.175 | observe | 0 | 0 | 0 | None | 1 | 0 |
 | tg-GrizzlyVPN | 0.175 | observe | 0 | 0 | 0 | None | 1 | 0 |

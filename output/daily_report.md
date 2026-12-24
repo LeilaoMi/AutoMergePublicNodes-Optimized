@@ -1,6 +1,6 @@
 # AutoNodes 每日报告
 
-生成时间：2026-12-24 02:31:35
+生成时间：2026-12-24 06:30:40
 
 ## 摘要
 
@@ -9,88 +9,88 @@
 | 健康状态 | warning |
 | 健康检查通过 | True |
 | 健康源数量 | 86/89 |
-| 清理建议：禁用/降权 | 1/0 |
-| 清理建议：优先/观察 | 3/85 |
-| 原始节点数 | 80897 |
-| 去重后节点数 | 28781 |
+| 清理建议：禁用/降权 | 3/0 |
+| 清理建议：优先/观察 | 3/83 |
+| 原始节点数 | 81398 |
+| 去重后节点数 | 29006 |
 | TCP 可达数 | 3000 |
-| 真测通过数 | 1257 |
-| verified 输出数 | 5 |
+| 真测通过数 | 1907 |
+| verified 输出数 | 7 |
 | global 输出数 | 300 |
-| all 输出数 | 28781 |
+| all 输出数 | 29006 |
 | all 输出模式 | full |
 
 ## 阶段耗时
 
 | 阶段 | 秒 |
 | --- | --- |
-| china_check | 34.2 |
-| fetch | 4.6 |
-| generate | 10.4 |
-| geo | 1.4 |
-| probe | 77.1 |
-| real_test | 131.6 |
-| tcp | 56.3 |
+| china_check | 35.4 |
+| fetch | 6.4 |
+| generate | 9.3 |
+| geo | 26.1 |
+| probe | 71.2 |
+| real_test | 167.1 |
+| tcp | 54.4 |
 | write_verified | 0.0 |
 
 ## 协议通过率
 
 | 协议 | 已测 | 通过 | 失败 | 通过率 |
 | --- | --- | --- | --- | --- |
-| anytls | 3 | 2 | 1 | 66.7% |
-| hysteria2 | 12 | 9 | 3 | 75.0% |
-| shadowsocks | 520 | 504 | 16 | 96.9% |
+| anytls | 2 | 2 | 0 | 100.0% |
+| http | 1 | 0 | 1 | 0.0% |
+| hysteria2 | 12 | 11 | 1 | 91.7% |
+| shadowsocks | 1520 | 1460 | 60 | 96.1% |
 | socks | 1 | 1 | 0 | 100.0% |
 | trojan | 5 | 5 | 0 | 100.0% |
-| vless | 851 | 736 | 115 | 86.5% |
-| vmess | 1 | 0 | 1 | 0.0% |
+| vless | 442 | 427 | 15 | 96.6% |
+| vmess | 1 | 1 | 0 | 100.0% |
 
 ## 主要真测错误
 
 | 错误 | 数量 |
 | --- | --- |
-| test_one_timeout:15.0s | 80 |
-| speed:ClientOSError | 30 |
-| speed:TimeoutError | 12 |
-| 204:TimeoutError | 8 |
-| geo:ClientOSError | 2 |
-| geo:status | 2 |
-| 204:ProxyError | 1 |
-| 204:ClientOSError | 1 |
+| test_one_timeout:15.0s | 55 |
+| speed:TimeoutError | 9 |
+| 204:ProxyError | 4 |
+| 204:ClientOSError | 4 |
+| 204:TimeoutError | 2 |
+| speed:ClientOSError | 2 |
+| geo:TimeoutError | 1 |
 
 ## TCP 预筛选错误
 
 | 错误 | 数量 |
 | --- | --- |
-| ResolutionError | 4502 |
-| TimeoutError | 2967 |
-| ConnectionRefusedError | 780 |
-| OSError | 243 |
+| ResolutionError | 3356 |
+| TimeoutError | 3139 |
+| ConnectionRefusedError | 876 |
+| OSError | 365 |
 | SSRFBlocked | 3 |
 
 ## 高评分订阅源
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过率 | 解析数 |
 | --- | --- | --- | --- | --- | --- |
-| Au1rxx-base64 | 1.0 | prefer | 350 | 0.969 | 1993 |
-| Surfboard-tg-mixed | 1.0 | prefer | 64 | 0.969 | 7528 |
-| mheidari-all | 0.954 | prefer | 972 | 0.874 | 16988 |
+| mheidari-all | 1.0 | prefer | 807 | 0.964 | 17282 |
+| Surfboard-tg-mixed | 1.0 | prefer | 641 | 0.953 | 7588 |
+| Au1rxx-base64 | 1.0 | prefer | 529 | 0.968 | 1994 |
 | xiaoji235-airport-v2ray-all | 0.391 | observe | 2 | 1.0 | 6732 |
-| SoliSpirit-all | 0.335 | observe | 1 | 1.0 | 14000 |
-| ninja-vless | 0.325 | observe | 1 | 1.0 | 1757 |
-| ermaozi-get_subscribe | 0.324 | observe | 2 | 1.0 | 321 |
+| SoliSpirit-all | 0.335 | observe | 1 | 1.0 | 14363 |
+| tg-LonUp_M | 0.261 | observe | 1 | 1.0 | 139 |
+| tg-V2SayFree | 0.256 | observe | 1 | 1.0 | 26 |
+| tg-oneclickvpnkeys | 0.256 | observe | 1 | 1.0 | 32 |
 | 10ium-ScrapeCategorize-Vless | 0.255 | observe | 0 | None | 4834 |
-| Au1rxx-clash | 0.255 | observe | 0 | None | 1993 |
-| MatinGhanbari-all-sub | 0.255 | observe | 0 | None | 3994 |
+| Au1rxx-clash | 0.255 | observe | 0 | None | 1994 |
 
 ## 需关注订阅源
 
 | 订阅源 | 评分 | 建议 | 已测 | 通过率 | 连续死亡 | 解析数 |
 | --- | --- | --- | --- | --- | --- | --- |
-| tg-golestan_vpn | 0.0 | disable-candidate | 0 | None | 9 | 0 |
-| moneyfly1-collectSub | 0.025 | observe | 0 | None | 1 | 0 |
-| tg-ISVvpn | 0.025 | observe | 0 | None | 1 | 0 |
-| tg-LonUp_M | 0.133 | observe | 1 | 0.0 | 0 | 136 |
+| moneyfly1-collectSub | 0.0 | disable-candidate | 0 | None | 2 | 0 |
+| tg-ISVvpn | 0.0 | disable-candidate | 0 | None | 2 | 0 |
+| tg-golestan_vpn | 0.0 | disable-candidate | 0 | None | 10 | 0 |
+| ermaozi | 0.143 | observe | 1 | 0.0 | 0 | 386 |
 | Mr8AHAL | 0.175 | observe | 0 | None | 0 | 1 |
 | Pawdroid | 0.175 | observe | 0 | None | 0 | 11 |
 | ninja-hy2 | 0.175 | observe | 0 | None | 0 | 3 |
@@ -102,35 +102,38 @@
 
 | 分类 | 订阅源 | 评分 | 已测 | 通过率 | 连续死亡 | 原因 |
 | --- | --- | --- | --- | --- | --- | --- |
-| disable | tg-golestan_vpn | 0.0 | 0 | None | 9 | 连续死亡次数 >= 2 |
+| disable | tg-golestan_vpn | 0.0 | 0 | None | 10 | 连续死亡次数 >= 2 |
+| disable | moneyfly1-collectSub | 0.0 | 0 | None | 2 | 连续死亡次数 >= 2 |
+| disable | tg-ISVvpn | 0.0 | 0 | None | 2 | 连续死亡次数 >= 2 |
 
 ## 真测通过率较低的订阅源
 
 | 订阅源 | 通过率 | 通过 | 失败 | 已测 |
 | --- | --- | --- | --- | --- |
-| tg-LonUp_M | 0.0 | 0 | 1 | 1 |
-| mheidari-all | 0.874 | 850 | 122 | 972 |
-| Surfboard-tg-mixed | 0.969 | 62 | 2 | 64 |
-| Au1rxx-base64 | 0.969 | 339 | 11 | 350 |
+| ermaozi | 0.0 | 0 | 1 | 1 |
+| Surfboard-tg-mixed | 0.953 | 611 | 30 | 641 |
+| mheidari-all | 0.964 | 778 | 29 | 807 |
+| Au1rxx-base64 | 0.968 | 512 | 17 | 529 |
+| tg-oneclickvpnkeys | 1.0 | 1 | 0 | 1 |
+| tg-LonUp_M | 1.0 | 1 | 0 | 1 |
 | SoliSpirit-all | 1.0 | 1 | 0 | 1 |
-| ninja-vless | 1.0 | 1 | 0 | 1 |
-| ermaozi-get_subscribe | 1.0 | 2 | 0 | 2 |
+| tg-V2SayFree | 1.0 | 1 | 0 | 1 |
 | xiaoji235-airport-v2ray-all | 1.0 | 2 | 0 | 2 |
 
 ## 解析节点数较高的订阅源
 
 | 订阅源 | 节点数 | 是否正常 | 耗时 | 连续死亡 |
 | --- | --- | --- | --- | --- |
-| mheidari-all | 16988 | yes | 3.89 | 0 |
-| SoliSpirit-all | 14000 | yes | 2.85 | 0 |
-| Surfboard-tg-mixed | 7528 | yes | 2.98 | 0 |
-| xiaoji235-airport-v2ray-all | 6732 | yes | 2.21 | 0 |
-| 10ium-ScrapeCategorize-Vless | 4834 | yes | 2.39 | 0 |
-| mahdibland-V2RayAggregator | 4659 | yes | 1.26 | 0 |
-| barry-far-vless | 4535 | yes | 2.27 | 0 |
-| Surfboard-tg-vless | 4336 | yes | 2.49 | 0 |
-| MatinGhanbari-all-sub | 3994 | yes | 2.53 | 0 |
-| Au1rxx-base64 | 1993 | yes | 1.67 | 0 |
+| mheidari-all | 17282 | yes | 4.26 | 0 |
+| SoliSpirit-all | 14363 | yes | 3.82 | 0 |
+| Surfboard-tg-mixed | 7588 | yes | 3.57 | 0 |
+| xiaoji235-airport-v2ray-all | 6732 | yes | 1.22 | 0 |
+| 10ium-ScrapeCategorize-Vless | 4834 | yes | 2.68 | 0 |
+| mahdibland-V2RayAggregator | 4659 | yes | 2.27 | 0 |
+| barry-far-vless | 4541 | yes | 2.52 | 0 |
+| Surfboard-tg-vless | 4357 | yes | 2.85 | 0 |
+| MatinGhanbari-all-sub | 3995 | yes | 2.73 | 0 |
+| Au1rxx-base64 | 1994 | yes | 1.12 | 0 |
 
 ## 趋势报警
 
@@ -141,12 +144,12 @@
 ### 低通过率协议
 | 协议 | 通过率 |
 | --- | --- |
-| vmess | 0.0 |
+| http | 0.0 |
 
 ### 真测错误报警
 | 错误 | 数量 |
 | --- | --- |
-| test_one_timeout | 80 |
-| speed | 42 |
+| test_one_timeout | 55 |
+| speed | 11 |
 | 204 | 10 |
-| geo | 4 |
+| geo | 1 |

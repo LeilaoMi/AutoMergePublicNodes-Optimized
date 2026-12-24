@@ -33,35 +33,29 @@
       "tag": "proxy",
       "outbounds": [
         "♻️ Auto",
-        "🇨🇦 加拿大",
         "🇯🇵 日本",
-        "🇺🇸 [380.9ms +/-1ms] vless-2183557983",
-        "🇨🇦 [314.6ms +/-9ms] 4FreeIran-e1de718ea9",
-        "🇯🇵 [477.9ms +/-2ms] vless-2183559418",
-        "🇯🇵 [477.6ms +/-2ms] vless-2050889348",
-        "🇨🇦 [612.8ms +/-2ms] 4Nika-44c29c3925"
+        "🇺🇸 美国",
+        "🇺🇸 [294.7ms +/-3ms] vless-1957608718",
+        "🇺🇸 [341.3ms +/-2ms] vless-2183557983",
+        "🇯🇵 [394.6ms +/-1ms] vless-2069911775",
+        "🇯🇵 [385.4ms +/-1ms] vless-2183559418",
+        "🇯🇵 [395.8ms +/-5ms] vless-2121156906",
+        "🇯🇵 [394.0ms +/-1ms] vless-2050889348",
+        "🇯🇵 [437.7ms +/-2ms] vless-2097913337"
       ],
-      "default": "🇺🇸 [380.9ms +/-1ms] vless-2183557983"
+      "default": "🇺🇸 [294.7ms +/-3ms] vless-1957608718"
     },
     {
       "type": "urltest",
       "tag": "♻️ Auto",
       "outbounds": [
-        "🇺🇸 [380.9ms +/-1ms] vless-2183557983",
-        "🇨🇦 [314.6ms +/-9ms] 4FreeIran-e1de718ea9",
-        "🇯🇵 [477.9ms +/-2ms] vless-2183559418",
-        "🇯🇵 [477.6ms +/-2ms] vless-2050889348",
-        "🇨🇦 [612.8ms +/-2ms] 4Nika-44c29c3925"
-      ],
-      "url": "https://www.gstatic.com/generate_204",
-      "interval": "600s"
-    },
-    {
-      "type": "urltest",
-      "tag": "🇨🇦 加拿大",
-      "outbounds": [
-        "🇨🇦 [314.6ms +/-9ms] 4FreeIran-e1de718ea9",
-        "🇨🇦 [612.8ms +/-2ms] 4Nika-44c29c3925"
+        "🇺🇸 [294.7ms +/-3ms] vless-1957608718",
+        "🇺🇸 [341.3ms +/-2ms] vless-2183557983",
+        "🇯🇵 [394.6ms +/-1ms] vless-2069911775",
+        "🇯🇵 [385.4ms +/-1ms] vless-2183559418",
+        "🇯🇵 [395.8ms +/-5ms] vless-2121156906",
+        "🇯🇵 [394.0ms +/-1ms] vless-2050889348",
+        "🇯🇵 [437.7ms +/-2ms] vless-2097913337"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "600s"
@@ -70,11 +64,52 @@
       "type": "urltest",
       "tag": "🇯🇵 日本",
       "outbounds": [
-        "🇯🇵 [477.9ms +/-2ms] vless-2183559418",
-        "🇯🇵 [477.6ms +/-2ms] vless-2050889348"
+        "🇯🇵 [394.6ms +/-1ms] vless-2069911775",
+        "🇯🇵 [385.4ms +/-1ms] vless-2183559418",
+        "🇯🇵 [395.8ms +/-5ms] vless-2121156906",
+        "🇯🇵 [394.0ms +/-1ms] vless-2050889348",
+        "🇯🇵 [437.7ms +/-2ms] vless-2097913337"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "600s"
+    },
+    {
+      "type": "urltest",
+      "tag": "🇺🇸 美国",
+      "outbounds": [
+        "🇺🇸 [294.7ms +/-3ms] vless-1957608718",
+        "🇺🇸 [341.3ms +/-2ms] vless-2183557983"
+      ],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "600s"
+    },
+    {
+      "uuid": "21117a67-21c2-4e2a-ba8f-bc49e23b0ae8",
+      "tls": {
+        "enabled": true,
+        "server_name": "itunes.apple.com",
+        "insecure": false,
+        "reality": {
+          "enabled": true,
+          "public_key": "ibi0jOH5SfYhh7ycxdBrqq5oN4ajN3-dNiHKWC2VYWs",
+          "short_id": "51ecfe9e"
+        },
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "type": "ws",
+        "path": "/ws",
+        "headers": {
+          "Host": "itunes.apple.com"
+        }
+      },
+      "type": "vless",
+      "tag": "🇺🇸 [294.7ms +/-3ms] vless-1957608718",
+      "server": "172.236.241.130",
+      "server_port": 443
     },
     {
       "uuid": "62fe4c8e-2620-478c-9c39-3d4e12848ff4",
@@ -100,31 +135,37 @@
         }
       },
       "type": "vless",
-      "tag": "🇺🇸 [380.9ms +/-1ms] vless-2183557983",
+      "tag": "🇺🇸 [341.3ms +/-2ms] vless-2183557983",
       "server": "172.235.32.253",
       "server_port": 443
     },
     {
-      "uuid": "652c1a22-1b2a-42f0-8b01-16de5ca99da3",
-      "flow": "xtls-rprx-vision",
+      "uuid": "b4ec7f6b-b41e-4018-9f76-19204e138db9",
       "tls": {
         "enabled": true,
-        "server_name": "cloudflare.com",
+        "server_name": "itunes.apple.com",
         "insecure": false,
         "reality": {
           "enabled": true,
-          "public_key": "JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s",
-          "short_id": "d4b7e8c1a9f2b3e5"
+          "public_key": "k0o_QkU2gSE5m1a6tWbkkZ-Z28GTj30UHW8cHWCulzU",
+          "short_id": "db1a5f5e"
         },
         "utls": {
           "enabled": true,
-          "fingerprint": "random"
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "type": "ws",
+        "path": "/ws",
+        "headers": {
+          "Host": "itunes.apple.com"
         }
       },
       "type": "vless",
-      "tag": "🇨🇦 [314.6ms +/-9ms] 4FreeIran-e1de718ea9",
-      "server": "178.93.212.214",
-      "server_port": 52014
+      "tag": "🇯🇵 [394.6ms +/-1ms] vless-2069911775",
+      "server": "139.162.91.182",
+      "server_port": 443
     },
     {
       "uuid": "73b158d1-ee95-4970-ab37-aa2609612e9f",
@@ -150,8 +191,34 @@
         }
       },
       "type": "vless",
-      "tag": "🇯🇵 [477.9ms +/-2ms] vless-2183559418",
+      "tag": "🇯🇵 [385.4ms +/-1ms] vless-2183559418",
       "server": "45.63.127.213",
+      "server_port": 443
+    },
+    {
+      "uuid": "5e6575a1-459c-4077-ac3d-92dea966ad7c",
+      "tls": {
+        "enabled": true,
+        "server_name": "itunes.apple.com",
+        "insecure": false,
+        "reality": {
+          "enabled": true,
+          "public_key": "4LfX16VwHkHQzoZ04o2VnO85N1o_Y8OcoJwfYdfaIGw",
+          "short_id": "0c0c806b"
+        },
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "type": "ws",
+        "path": "/ws",
+        "headers": {}
+      },
+      "type": "vless",
+      "tag": "🇯🇵 [395.8ms +/-5ms] vless-2121156906",
+      "server": "139.162.91.137",
       "server_port": 443
     },
     {
@@ -178,31 +245,37 @@
         }
       },
       "type": "vless",
-      "tag": "🇯🇵 [477.6ms +/-2ms] vless-2050889348",
+      "tag": "🇯🇵 [394.0ms +/-1ms] vless-2050889348",
       "server": "139.162.91.247",
       "server_port": 443
     },
     {
-      "uuid": "652c1a22-1b2a-42f0-8b01-16de5ca99da3",
-      "flow": "xtls-rprx-vision",
+      "uuid": "53427844-5ef5-4030-abbf-ec359c61e81d",
       "tls": {
         "enabled": true,
-        "server_name": "cloudflare.com",
+        "server_name": "itunes.apple.com",
         "insecure": false,
         "reality": {
           "enabled": true,
-          "public_key": "JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s",
-          "short_id": "d4b7e8c1a9f2b3e5"
+          "public_key": "GUZMbNjLmGwdtMOqcPguwv5ccpd-dHnEcvGFCmxjP1A",
+          "short_id": "9dde1fdb"
         },
         "utls": {
           "enabled": true,
-          "fingerprint": "random"
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "type": "ws",
+        "path": "/ws",
+        "headers": {
+          "Host": "itunes.apple.com"
         }
       },
       "type": "vless",
-      "tag": "🇨🇦 [612.8ms +/-2ms] 4Nika-44c29c3925",
-      "server": "178.93.212.169",
-      "server_port": 52014
+      "tag": "🇯🇵 [437.7ms +/-2ms] vless-2097913337",
+      "server": "45.76.100.165",
+      "server_port": 443
     },
     {
       "type": "direct",
