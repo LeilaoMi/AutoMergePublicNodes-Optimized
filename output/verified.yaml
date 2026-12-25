@@ -3,7 +3,28 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇯🇵 [403.9ms +/-4ms] vless-2183559418
+- name: 🇺🇸 [304.0ms +/-8ms] vless-2183388560
+  server: 173.232.182.160
+  port: 52014
+  type: vless
+  uuid: 652c1a22-1b2a-42f0-8b01-16de5ca99da3
+  udp: true
+  flow: xtls-rprx-vision
+  tls: true
+  servername: cloudflare.com
+  reality-opts:
+    public-key: JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s
+    short-id: d4b7e8c1a9f2b3e5
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+- name: 🇺🇸 [265.3ms +/-1ms] 4Sarina-83b8c64a53
+  server: 38.99.82.131
+  port: 19999
+  type: ss
+  cipher: aes-256-gcm
+  password: ZRpgaBeGxtENIXgvhpkZBKz9GnWRS2dYcx9O+a2iwN4=
+  udp: true
+- name: 🇯🇵 [540.1ms +/-12ms] vless-2107276051
   server: 45.63.127.213
   port: 443
   type: vless
@@ -21,38 +42,7 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: '[189.3ms +/-0ms] 🇺🇸US-🚀@VPNine1'
-  server: 108.181.14.35
-  port: 443
-  type: vless
-  uuid: 0c537c79-8bf2-450b-a713-6cbe938df91c
-  udp: true
-  tls: true
-  servername: www.cloudflare.com
-  reality-opts:
-    public-key: grv-cXqC1lkiff7RHIdylDZXBFowubLzG7i9CndZjgg
-    short-id: f31e089fd01a4285
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-- name: 🇯🇵 [396.3ms +/-2ms] vless-2050889348
-  server: 139.162.91.247
-  port: 443
-  type: vless
-  uuid: 8cfdacf8-e781-42f0-9872-8d1d22469de5
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  reality-opts:
-    public-key: _gFFckW3h8hFfllawgec9U2PDBeLJeCK_Jgk1S5tgC8
-    short-id: 536d7739
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇯🇵 [399.4ms +/-11ms] vless-2183559412
+- name: 🇯🇵 [602.5ms +/-5ms] 4Mohsen-f9a51031af
   server: 139.162.91.137
   port: 443
   type: vless
@@ -76,25 +66,32 @@ proxy-groups:
   proxies:
   - ♻️ Auto
   - 🇯🇵 日本
-  - 🇯🇵 [403.9ms +/-4ms] vless-2183559418
-  - '[189.3ms +/-0ms] 🇺🇸US-🚀@VPNine1'
-  - 🇯🇵 [396.3ms +/-2ms] vless-2050889348
-  - 🇯🇵 [399.4ms +/-11ms] vless-2183559412
+  - 🇺🇸 美国
+  - 🇺🇸 [304.0ms +/-8ms] vless-2183388560
+  - 🇺🇸 [265.3ms +/-1ms] 4Sarina-83b8c64a53
+  - 🇯🇵 [540.1ms +/-12ms] vless-2107276051
+  - 🇯🇵 [602.5ms +/-5ms] 4Mohsen-f9a51031af
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇯🇵 [403.9ms +/-4ms] vless-2183559418
-  - '[189.3ms +/-0ms] 🇺🇸US-🚀@VPNine1'
-  - 🇯🇵 [396.3ms +/-2ms] vless-2050889348
-  - 🇯🇵 [399.4ms +/-11ms] vless-2183559412
+  - 🇺🇸 [304.0ms +/-8ms] vless-2183388560
+  - 🇺🇸 [265.3ms +/-1ms] 4Sarina-83b8c64a53
+  - 🇯🇵 [540.1ms +/-12ms] vless-2107276051
+  - 🇯🇵 [602.5ms +/-5ms] 4Mohsen-f9a51031af
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 🇯🇵 日本
   type: url-test
   proxies:
-  - 🇯🇵 [403.9ms +/-4ms] vless-2183559418
-  - 🇯🇵 [396.3ms +/-2ms] vless-2050889348
-  - 🇯🇵 [399.4ms +/-11ms] vless-2183559412
+  - 🇯🇵 [540.1ms +/-12ms] vless-2107276051
+  - 🇯🇵 [602.5ms +/-5ms] 4Mohsen-f9a51031af
+  url: https://www.gstatic.com/generate_204
+  interval: 600
+- name: 🇺🇸 美国
+  type: url-test
+  proxies:
+  - 🇺🇸 [304.0ms +/-8ms] vless-2183388560
+  - 🇺🇸 [265.3ms +/-1ms] 4Sarina-83b8c64a53
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
