@@ -3,24 +3,7 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇺🇸 [316.5ms +/-11ms] vless-2121156917
-  server: 172.235.50.209
-  port: 443
-  type: vless
-  uuid: 1d53bb9d-5c26-4706-b067-a09df0d22578
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  reality-opts:
-    public-key: eHN-Pl9ZQX_SHlIYSUWV-YF4BHDo2d2zKRC4FPF-HTU
-    short-id: 0c2ca327
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers: {}
-- name: 🇺🇸 [332.3ms +/-1ms] vless-2125351249
+- name: 🇺🇸 [369.7ms +/-1ms] vless-1963747579
   server: 172.233.129.172
   port: 443
   type: vless
@@ -37,46 +20,44 @@ proxies:
   ws-opts:
     path: /ws
     headers: {}
-- name: 🇺🇸 [315.1ms +/-7ms] vless-2085040240
-  server: 172.235.51.71
+- name: 🇺🇸 [375.7ms +/-3ms] vless-2041509421
+  server: 172.235.50.209
   port: 443
   type: vless
-  uuid: 3c17ead6-201a-4fba-8246-6327b911a1be
+  uuid: 1d53bb9d-5c26-4706-b067-a09df0d22578
   udp: true
   tls: true
   servername: itunes.apple.com
   reality-opts:
-    public-key: rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8
-    short-id: 4bf84b30
+    public-key: eHN-Pl9ZQX_SHlIYSUWV-YF4BHDo2d2zKRC4FPF-HTU
+    short-id: 0c2ca327
     support-x25519mlkem768: true
   client-fingerprint: chrome
   network: ws
   ws-opts:
     path: /ws
-    headers: {}
+    headers:
+      Host: itunes.apple.com
 proxy-groups:
 - name: 🚀 Proxy
   type: select
   proxies:
   - ♻️ Auto
   - 🇺🇸 美国
-  - 🇺🇸 [316.5ms +/-11ms] vless-2121156917
-  - 🇺🇸 [332.3ms +/-1ms] vless-2125351249
-  - 🇺🇸 [315.1ms +/-7ms] vless-2085040240
+  - 🇺🇸 [369.7ms +/-1ms] vless-1963747579
+  - 🇺🇸 [375.7ms +/-3ms] vless-2041509421
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇺🇸 [316.5ms +/-11ms] vless-2121156917
-  - 🇺🇸 [332.3ms +/-1ms] vless-2125351249
-  - 🇺🇸 [315.1ms +/-7ms] vless-2085040240
+  - 🇺🇸 [369.7ms +/-1ms] vless-1963747579
+  - 🇺🇸 [375.7ms +/-3ms] vless-2041509421
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 🇺🇸 美国
   type: url-test
   proxies:
-  - 🇺🇸 [316.5ms +/-11ms] vless-2121156917
-  - 🇺🇸 [332.3ms +/-1ms] vless-2125351249
-  - 🇺🇸 [315.1ms +/-7ms] vless-2085040240
+  - 🇺🇸 [369.7ms +/-1ms] vless-1963747579
+  - 🇺🇸 [375.7ms +/-3ms] vless-2041509421
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
