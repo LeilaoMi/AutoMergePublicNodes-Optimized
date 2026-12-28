@@ -3,25 +3,21 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇺🇸 [456.5ms +/-4ms] vless-2041509421
-  server: 172.235.50.209
-  port: 443
+- name: 🇺🇸 [253.6ms +/-3ms] vless-2201978620
+  server: 45.43.206.43
+  port: 52014
   type: vless
-  uuid: 1d53bb9d-5c26-4706-b067-a09df0d22578
+  uuid: 652c1a22-1b2a-42f0-8b01-16de5ca99da3
   udp: true
+  flow: xtls-rprx-vision
   tls: true
-  servername: itunes.apple.com
+  servername: cloudflare.com
   reality-opts:
-    public-key: eHN-Pl9ZQX_SHlIYSUWV-YF4BHDo2d2zKRC4FPF-HTU
-    short-id: 0c2ca327
+    public-key: JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s
+    short-id: d4b7e8c1a9f2b3e5
     support-x25519mlkem768: true
   client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇯🇵 [399.9ms +/-3ms] vless-2107276051
+- name: 🇯🇵 [389.3ms +/-0ms] vless-2183559418
   server: 45.63.127.213
   port: 443
   type: vless
@@ -39,18 +35,38 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
+- name: '[368.7ms +/-4ms] vless-2245634551'
+  server: 172.233.137.94
+  port: 443
+  type: vless
+  uuid: 12977668-4261-42cb-b781-46cfa7f91689
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: iAXj0LmuJ05ItYqh_TMhR8Neydo9yb1gP2LyPds1EBU
+    short-id: 9ff1b261
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
 proxy-groups:
 - name: 🚀 Proxy
   type: select
   proxies:
   - ♻️ Auto
-  - 🇺🇸 [456.5ms +/-4ms] vless-2041509421
-  - 🇯🇵 [399.9ms +/-3ms] vless-2107276051
+  - 🇺🇸 [253.6ms +/-3ms] vless-2201978620
+  - 🇯🇵 [389.3ms +/-0ms] vless-2183559418
+  - '[368.7ms +/-4ms] vless-2245634551'
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇺🇸 [456.5ms +/-4ms] vless-2041509421
-  - 🇯🇵 [399.9ms +/-3ms] vless-2107276051
+  - 🇺🇸 [253.6ms +/-3ms] vless-2201978620
+  - 🇯🇵 [389.3ms +/-0ms] vless-2183559418
+  - '[368.7ms +/-4ms] vless-2245634551'
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
