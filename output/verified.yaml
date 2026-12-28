@@ -3,25 +3,7 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇺🇸 [432.2ms +/-1ms] vless-2041509439
-  server: 172.233.129.172
-  port: 443
-  type: vless
-  uuid: 40a4b915-5e6f-4316-9bb1-e899f30608e3
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  reality-opts:
-    public-key: LWfC_chpo4uDtzJ9VVnuTcf6zTzWKx-LCJAE2Ltl7h4
-    short-id: 5818adc3
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇺🇸 [506.3ms +/-1ms] vless-2041509421
+- name: 🇺🇸 [456.5ms +/-4ms] vless-2041509421
   server: 172.235.50.209
   port: 443
   type: vless
@@ -39,17 +21,17 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: 🇺🇸 [506.7ms +/-5ms] vless-2041509453
-  server: 172.235.51.71
+- name: 🇯🇵 [399.9ms +/-3ms] vless-2107276051
+  server: 45.63.127.213
   port: 443
   type: vless
-  uuid: 3c17ead6-201a-4fba-8246-6327b911a1be
+  uuid: 73b158d1-ee95-4970-ab37-aa2609612e9f
   udp: true
   tls: true
   servername: itunes.apple.com
   reality-opts:
-    public-key: rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8
-    short-id: 4bf84b30
+    public-key: D5omReftZmNLnHevok5eDP9GvOh3wzXCWMxWcytVFWA
+    short-id: b68f7194
     support-x25519mlkem768: true
   client-fingerprint: chrome
   network: ws
@@ -62,24 +44,13 @@ proxy-groups:
   type: select
   proxies:
   - ♻️ Auto
-  - 🇺🇸 美国
-  - 🇺🇸 [432.2ms +/-1ms] vless-2041509439
-  - 🇺🇸 [506.3ms +/-1ms] vless-2041509421
-  - 🇺🇸 [506.7ms +/-5ms] vless-2041509453
+  - 🇺🇸 [456.5ms +/-4ms] vless-2041509421
+  - 🇯🇵 [399.9ms +/-3ms] vless-2107276051
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇺🇸 [432.2ms +/-1ms] vless-2041509439
-  - 🇺🇸 [506.3ms +/-1ms] vless-2041509421
-  - 🇺🇸 [506.7ms +/-5ms] vless-2041509453
-  url: https://www.gstatic.com/generate_204
-  interval: 600
-- name: 🇺🇸 美国
-  type: url-test
-  proxies:
-  - 🇺🇸 [432.2ms +/-1ms] vless-2041509439
-  - 🇺🇸 [506.3ms +/-1ms] vless-2041509421
-  - 🇺🇸 [506.7ms +/-5ms] vless-2041509453
+  - 🇺🇸 [456.5ms +/-4ms] vless-2041509421
+  - 🇯🇵 [399.9ms +/-3ms] vless-2107276051
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
