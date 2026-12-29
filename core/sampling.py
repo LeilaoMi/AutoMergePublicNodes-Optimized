@@ -77,6 +77,9 @@ def select_diverse[T](
     port_counts: Counter[int] = Counter()
     net_counts: Counter[str] = Counter()
     remaining = list(range(len(window)))
+    # 每轮计数都不超过当轮上限，上限翻倍后下一轮必然有进展；
+    # 窗口大小恒 >= limit，正常路径必在补满 limit 时结束。
+    # 无进展分支是防挂守卫：翻倍逻辑若被改坏，按原序补满而不是死循环
     while len(chosen) < limit and remaining:
         deferred: list[int] = []
         for idx in remaining:
@@ -89,21 +92,12 @@ def select_diverse[T](
             chosen.append(idx)
             port_counts[port] += 1
             net_counts[bucket] += 1
-        if len(chosen) >= limit or len(deferred) == len(remaining):
-            remaining = deferred
+        if len(deferred) == len(remaining):
+            chosen.extend(deferred[: limit - len(chosen)])
             break
         remaining = deferred
         port_cap *= 2
         net_cap *= 2
-    if len(chosen) < limit:
-        # 窗口内供给仍不足（或无进展兜底）：按原顺序补满，不浪费名额
-        chosen_set = set(chosen)
-        for idx in remaining + list(range(len(window), len(items))):
-            if len(chosen) >= limit:
-                break
-            if idx not in chosen_set:
-                chosen.append(idx)
-                chosen_set.add(idx)
     return [items[idx] for idx in sorted(chosen)]
 
 
