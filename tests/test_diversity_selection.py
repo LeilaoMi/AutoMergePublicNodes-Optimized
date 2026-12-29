@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -129,28 +130,12 @@ class NetworkBucketTests(unittest.TestCase):
 
 class ChinaCheckBudgetTests(unittest.TestCase):
     def test_budget_reaches_minority_port_nodes(self):
-        from core import globalping as g
-
         nodes = []
         for i in range(60):
             nodes.append((Node("shadowsocks", f"ss{i}", f"10.1.{i}.7", 19999, {}), 100.0, 1.0))
         for i in range(10):
             nodes.append((Node("vless", f"v{i}", f"10.2.{i}.7", 443, {}), 300.0, 1.0))
-        created = []
-
-        def fake_create(server, port, token=""):
-            created.append((server, port))
-            return f"{server}:{port}"
-
-        def fake_get(mid, token=""):
-            return {"status": "finished",
-                    "results": [{"result": {"status": "finished", "stats": {"rcv": 0}}}]}
-
-        with patch.object(g, "read_remaining_tests", return_value=1000), \
-                patch.object(g, "_create_measurement", side_effect=fake_create), \
-                patch.object(g, "_get_measurement", side_effect=fake_get), \
-                patch.object(g, "POLL_INTERVAL_SEC", 0):
-            asyncio.run(g.check_china_reachability(nodes, max_checks=50, cache_path=None))
+        created = self._run_check(nodes, max_checks=50)
         counts = collections.Counter(port for _, port in created)
         self.assertEqual(len(created), 50)
         # 修复前 50 个额度全被排在前面的 19999 吃光，443 一个都测不到
@@ -193,6 +178,7 @@ class ChinaCheckBudgetTests(unittest.TestCase):
                 "w", suffix=".json", delete=False, encoding="utf-8") as f:
             json.dump(cache, f)
             cache_path = f.name
+        self.addCleanup(os.unlink, cache_path)
         created = self._run_check(nodes, max_checks=5, cache_path=cache_path)
         self.assertEqual(len(created), 5)
         self.assertNotIn(("10.3.0.7", 443), created)
