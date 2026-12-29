@@ -3,25 +3,7 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇯🇵 [538.8ms +/-11ms] vless-2183559418
-  server: 45.63.127.213
-  port: 443
-  type: vless
-  uuid: 73b158d1-ee95-4970-ab37-aa2609612e9f
-  udp: true
-  tls: true
-  servername: itunes.apple.com
-  reality-opts:
-    public-key: D5omReftZmNLnHevok5eDP9GvOh3wzXCWMxWcytVFWA
-    short-id: b68f7194
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: 🇺🇸 [427.3ms +/-243ms] vless-2245634551
+- name: 🇺🇸 [318.4ms +/-3ms] vless-2245634551
   server: 172.233.137.94
   port: 443
   type: vless
@@ -39,18 +21,154 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
+- name: 🇯🇵 [506.6ms +/-1ms] vless-2183559418
+  server: 45.63.127.213
+  port: 443
+  type: vless
+  uuid: 73b158d1-ee95-4970-ab37-aa2609612e9f
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: D5omReftZmNLnHevok5eDP9GvOh3wzXCWMxWcytVFWA
+    short-id: b68f7194
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: 🇺🇸 [379.4ms +/-14ms] 4Nika-267c44b99b
+  server: 172.235.51.71
+  port: 443
+  type: vless
+  uuid: 3c17ead6-201a-4fba-8246-6327b911a1be
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8
+    short-id: 4bf84b30
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: 🇯🇵 [483.1ms +/-2ms] vless-2069911775
+  server: 139.162.91.182
+  port: 443
+  type: vless
+  uuid: b4ec7f6b-b41e-4018-9f76-19204e138db9
+  udp: true
+  tls: true
+  servername: itunes.apple.com
+  reality-opts:
+    public-key: k0o_QkU2gSE5m1a6tWbkkZ-Z28GTj30UHW8cHWCulzU
+    short-id: db1a5f5e
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /ws
+    headers:
+      Host: itunes.apple.com
+- name: '[330.0ms +/-7ms] US_speednode_0179'
+  server: 172.64.68.89
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[315.2ms +/-3ms] US_speednode_0170'
+  server: 172.64.69.89
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[483.6ms +/-2ms] 🇺🇸US_36|1.9MB/s|R002-260618'
+  server: 149.102.227.91
+  port: 9443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[784.4ms +/-2ms] 4Nika-9ded6a2faa'
+  server: 91.220.109.3
+  port: 455
+  type: vless
+  uuid: ba034b42-0ccb-4bbe-a89d-52c9e1460675
+  udp: true
+  tls: true
+  servername: s4.24buratino.ru
+  client-fingerprint: android
+  network: grpc
+  grpc-opts:
+    grpc-service-name: buratino
+- name: '[625.4ms +/-90ms] 🇸🇬 新加坡3|@ripaojiedian'
+  server: 129.150.32.12
+  port: 20499
+  type: vless
+  uuid: 6e1af121-e1a6-4970-8c03-541c89b02d95
+  udp: true
+  network: ws
+  ws-opts:
+    path: /
+    headers:
+      Host: 129.150.32.12
 proxy-groups:
 - name: 🚀 Proxy
   type: select
   proxies:
   - ♻️ Auto
-  - 🇯🇵 [538.8ms +/-11ms] vless-2183559418
-  - 🇺🇸 [427.3ms +/-243ms] vless-2245634551
+  - 其他
+  - 🇯🇵 日本
+  - 🇺🇸 美国
+  - 🇺🇸 [318.4ms +/-3ms] vless-2245634551
+  - 🇯🇵 [506.6ms +/-1ms] vless-2183559418
+  - 🇺🇸 [379.4ms +/-14ms] 4Nika-267c44b99b
+  - 🇯🇵 [483.1ms +/-2ms] vless-2069911775
+  - '[330.0ms +/-7ms] US_speednode_0179'
+  - '[315.2ms +/-3ms] US_speednode_0170'
+  - '[483.6ms +/-2ms] 🇺🇸US_36|1.9MB/s|R002-260618'
+  - '[784.4ms +/-2ms] 4Nika-9ded6a2faa'
+  - '[625.4ms +/-90ms] 🇸🇬 新加坡3|@ripaojiedian'
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇯🇵 [538.8ms +/-11ms] vless-2183559418
-  - 🇺🇸 [427.3ms +/-243ms] vless-2245634551
+  - 🇺🇸 [318.4ms +/-3ms] vless-2245634551
+  - 🇯🇵 [506.6ms +/-1ms] vless-2183559418
+  - 🇺🇸 [379.4ms +/-14ms] 4Nika-267c44b99b
+  - 🇯🇵 [483.1ms +/-2ms] vless-2069911775
+  - '[330.0ms +/-7ms] US_speednode_0179'
+  - '[315.2ms +/-3ms] US_speednode_0170'
+  - '[483.6ms +/-2ms] 🇺🇸US_36|1.9MB/s|R002-260618'
+  - '[784.4ms +/-2ms] 4Nika-9ded6a2faa'
+  - '[625.4ms +/-90ms] 🇸🇬 新加坡3|@ripaojiedian'
+  url: https://www.gstatic.com/generate_204
+  interval: 600
+- name: 其他
+  type: url-test
+  proxies:
+  - '[330.0ms +/-7ms] US_speednode_0179'
+  - '[315.2ms +/-3ms] US_speednode_0170'
+  - '[483.6ms +/-2ms] 🇺🇸US_36|1.9MB/s|R002-260618'
+  - '[784.4ms +/-2ms] 4Nika-9ded6a2faa'
+  - '[625.4ms +/-90ms] 🇸🇬 新加坡3|@ripaojiedian'
+  url: https://www.gstatic.com/generate_204
+  interval: 600
+- name: 🇯🇵 日本
+  type: url-test
+  proxies:
+  - 🇯🇵 [506.6ms +/-1ms] vless-2183559418
+  - 🇯🇵 [483.1ms +/-2ms] vless-2069911775
+  url: https://www.gstatic.com/generate_204
+  interval: 600
+- name: 🇺🇸 美国
+  type: url-test
+  proxies:
+  - 🇺🇸 [318.4ms +/-3ms] vless-2245634551
+  - 🇺🇸 [379.4ms +/-14ms] 4Nika-267c44b99b
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
