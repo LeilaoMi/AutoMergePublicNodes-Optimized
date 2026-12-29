@@ -45,6 +45,8 @@ sources:
 - url: https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt
   name: ermaozi
   kind: url
+  # 降权（2026-12-29 清理建议）：无权重字段，max_nodes 按解析顺序截前 200，非按质量挑选
+  max_nodes: 200
 - url: https://raw.githubusercontent.com/zhangkaiitugithub/passcro/main/speednodes.yaml
   name: zhangkai
   kind: url
@@ -54,6 +56,7 @@ sources:
 - url: https://raw.githubusercontent.com/Misaka-blog/chromego_merge/main/sub/merged_proxies_new.yaml
   name: chromego_merge
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/ts-sf/Fly/main/v2
   name: ts-sf-Fly
   kind: url
@@ -75,6 +78,7 @@ sources:
 - url: https://raw.githubusercontent.com/moneyfly1/collectSub/refs/heads/main/config_all_merged_nodes.txt
   name: moneyfly1-collectSub
   kind: url
+  enabled: false
 - url: https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/HighSpeed.txt
   name: 10ium-HighSpeed
   kind: url
@@ -273,6 +277,7 @@ sources:
   name: tg-ISVvpn
   kind: url
   max_nodes: 200
+  enabled: false
 - url: https://t.me/s/proxy_kafee
   name: tg-proxy_kafee
   kind: url

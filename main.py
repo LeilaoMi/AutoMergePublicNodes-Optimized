@@ -34,7 +34,7 @@ from core.parser import Node
 from core.path_safety import UnsafePathError, confine_child_file, confine_path
 from core.readme_updater import update_readme_stats
 from core.report import write_health_report
-from core.sampling import protocol_priority, sample_for_real_test_weighted
+from core.sampling import network_bucket, protocol_priority, sample_for_real_test_weighted, select_diverse
 from core.scoring import ScoreInput, ScoringConfig, calculate_score, calculate_score_breakdown, load_scoring_config
 from core.stats import (
     build_source_scores,
@@ -99,8 +99,14 @@ def _starts_with_flag(tag: str) -> bool:
 
 
 def build_output_nodes(valid: list[tuple], flag_map: dict[str, str], top_n: int) -> list[Node]:
+    # 按端口 + 网段多样性限流选池（窗口为 top_n 的 3 倍保质量下限）：
+    # 只按评分取前 top_n 时订阅会被同端口批量节点占满，整段被封即全灭
+    selected = select_diverse(
+        valid, top_n,
+        lambda item: (item[0].server_port, network_bucket(item[0].server)),
+    )
     output_nodes: list[Node] = []
-    for n, lat, jit in valid[:top_n]:
+    for n, lat, jit in selected:
         flag = flag_for_server(n.server, flag_map)
         prefix = f"{flag} " if flag else ""
         if lat > 0:
@@ -729,8 +735,12 @@ async def run(args):
     stage_durations["china_check"] = round(time.time() - gen_start, 1)
     gen_start = time.time()
     stage_start = time.time()  # generate 只计文件写入，不含 china_check（去双重计数）
-    top = valid[:args.top_n]
-    final_nodes = build_output_nodes(valid, flag_map, args.top_n)
+    # top 与 build_output_nodes 用同一套多样性选池，stats 的延迟统计才对得上实际输出
+    top = select_diverse(
+        valid, args.top_n,
+        lambda item: (item[0].server_port, network_bucket(item[0].server)),
+    )
+    final_nodes = build_output_nodes(top, flag_map, args.top_n)
     # global = 全部海外真测通过 + 跳过百度复测通过（不受国内检查影响），共用一套评分排序后取 top_n
     if scored_valid:
         global_valid = [(n, lat, jit) for n, lat, jit, _, _, _, _, _ in scored_valid]
