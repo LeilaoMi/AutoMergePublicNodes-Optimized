@@ -3,21 +3,7 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇺🇸 [253.6ms +/-3ms] vless-2201978620
-  server: 45.43.206.43
-  port: 52014
-  type: vless
-  uuid: 652c1a22-1b2a-42f0-8b01-16de5ca99da3
-  udp: true
-  flow: xtls-rprx-vision
-  tls: true
-  servername: cloudflare.com
-  reality-opts:
-    public-key: JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s
-    short-id: d4b7e8c1a9f2b3e5
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-- name: 🇯🇵 [389.3ms +/-0ms] vless-2183559418
+- name: 🇯🇵 [538.8ms +/-11ms] vless-2183559418
   server: 45.63.127.213
   port: 443
   type: vless
@@ -35,7 +21,7 @@ proxies:
     path: /ws
     headers:
       Host: itunes.apple.com
-- name: '[368.7ms +/-4ms] vless-2245634551'
+- name: 🇺🇸 [427.3ms +/-243ms] vless-2245634551
   server: 172.233.137.94
   port: 443
   type: vless
@@ -58,15 +44,13 @@ proxy-groups:
   type: select
   proxies:
   - ♻️ Auto
-  - 🇺🇸 [253.6ms +/-3ms] vless-2201978620
-  - 🇯🇵 [389.3ms +/-0ms] vless-2183559418
-  - '[368.7ms +/-4ms] vless-2245634551'
+  - 🇯🇵 [538.8ms +/-11ms] vless-2183559418
+  - 🇺🇸 [427.3ms +/-243ms] vless-2245634551
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇺🇸 [253.6ms +/-3ms] vless-2201978620
-  - 🇯🇵 [389.3ms +/-0ms] vless-2183559418
-  - '[368.7ms +/-4ms] vless-2245634551'
+  - 🇯🇵 [538.8ms +/-11ms] vless-2183559418
+  - 🇺🇸 [427.3ms +/-243ms] vless-2245634551
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
