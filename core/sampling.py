@@ -1,6 +1,10 @@
 """Sampling helpers for real proxy tests."""
 from __future__ import annotations
 
+import ipaddress
+from collections import Counter
+from collections.abc import Callable
+
 from core.parser import Node
 
 # 协议优先级（数字越小越好；reality > hy2 > tuic > trojan > vmess > ss）
@@ -14,6 +18,93 @@ PROTO_PRIORITY = {
 
 def protocol_priority(t: str) -> int:
     return PROTO_PRIORITY.get(t, 9)
+
+
+def network_bucket(server: str) -> str:
+    """节点服务器的网段桶：IPv4 按 /24、IPv6 按 /64、域名按主机名。
+
+    同一服务商批量放出的节点常挤在同一网段，整段被封时一损俱损；
+    选池限流以桶为单位。域名不解析 DNS（解析结果会变、还多一轮网络
+    往返），同域名节点天然同桶。IPv4-mapped IPv6 先还原成 IPv4，
+    免得同一台机器换个写法就绕过限流。
+    """
+    host = server.strip().lower().rstrip(".")
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return host
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    prefix = 24 if isinstance(ip, ipaddress.IPv4Address) else 64
+    return str(ipaddress.ip_network(f"{ip}/{prefix}", strict=False))
+
+
+def select_diverse[T](
+    items: list[T],
+    limit: int,
+    key_of: Callable[[T], tuple[int, str]],
+    window_mult: int | None = 3,
+) -> list[T]:
+    """从已按评分排序的池子里选 limit 个，限制单端口、单网段的占比。
+
+    2026-12-29 实测：真测通过池 1110 个里 986 个挤在 52014/19999
+    两个端口，按评分直接取前 N 会让国内检查额度与 global 订阅都被
+    这两批占满，其余端口（443 的国内可达率实测 2/8，这两批 1/387）
+    长期排不进来。
+
+    规则：单端口至多 max(2, limit//5)、单网段至多 max(3, limit//20)；
+    供给不足时逐轮把上限翻倍放宽，直到补满 limit——限流只改构成，
+    不浪费名额。结果保持原评分顺序。
+
+    window_mult 限定只从池子前 limit*window_mult 个里选（输出订阅用，
+    避免为凑多样性把排名垫底的节点拉进来）；None 表示全池探索
+    （国内检查用，目的是找可达节点，排名靠后也值得测）。
+    """
+    if limit <= 0 or not items:
+        return []
+    if len(items) <= limit:
+        return list(items)
+    if window_mult is None or window_mult <= 0:
+        window = items
+    else:
+        window = items[: limit * window_mult]
+    keys = [key_of(item) for item in window]
+    port_cap = max(2, limit // 5)
+    net_cap = max(3, limit // 20)
+    chosen: list[int] = []
+    port_counts: Counter[int] = Counter()
+    net_counts: Counter[str] = Counter()
+    remaining = list(range(len(window)))
+    while len(chosen) < limit and remaining:
+        deferred: list[int] = []
+        for idx in remaining:
+            if len(chosen) >= limit:
+                break
+            port, bucket = keys[idx]
+            if port_counts[port] >= port_cap or net_counts[bucket] >= net_cap:
+                deferred.append(idx)
+                continue
+            chosen.append(idx)
+            port_counts[port] += 1
+            net_counts[bucket] += 1
+        if len(chosen) >= limit or len(deferred) == len(remaining):
+            remaining = deferred
+            break
+        remaining = deferred
+        port_cap *= 2
+        net_cap *= 2
+    if len(chosen) < limit:
+        # 窗口内供给仍不足（或无进展兜底）：按原顺序补满，不浪费名额
+        chosen_set = set(chosen)
+        for idx in remaining + list(range(len(window), len(items))):
+            if len(chosen) >= limit:
+                break
+            if idx not in chosen_set:
+                chosen.append(idx)
+                chosen_set.add(idx)
+    return [items[idx] for idx in sorted(chosen)]
 
 
 def sample_for_real_test(nodes: list[Node], tcp_latency: dict[str, float], limit: int) -> list[Node]:

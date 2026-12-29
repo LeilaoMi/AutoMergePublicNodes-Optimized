@@ -12,7 +12,11 @@
 
 因此本模块：
 1. 先查 /v1/limits 拿剩余额度，按剩余额度 - reserve 收缩本轮预算，且不超过 max_checks；
-2. 只检查调用方传入顺序（已按评分排序）里的前 N 个节点；
+2. 在未命中缓存的节点里按端口 + 网段多样性限流选出本轮要测的 N 个
+   （core.sampling.select_diverse，全池探索）：只按评分取前 N 时，
+   同端口批量节点会吃光额度，其余端口长期测不到（2026-12-29 实测
+   52014/19999 两端口占真测通过池 986/1110，国内可达仅 1/387，
+   443 端口 2/8 却排不进检查队列）；
 3. 区分三态：True=国内可达，False=实测不可达，None=未测/额度用完/探针故障（未知）。
    未知不等于不可达，调用方不应把未知节点当坏节点丢弃。
 
@@ -198,7 +202,8 @@ async def check_china_reachability(
     """对通过海外真测的节点做国内 TCP 可达性检查。
 
     Args:
-        nodes: [(node, latency_ms, jitter_ms), ...]，应已按评分排序；只检查前 budget 个。
+        nodes: [(node, latency_ms, jitter_ms), ...]，应已按评分排序；
+            缓存命中的直接复用，其余按多样性限流选 budget 个新检查。
         timeout: 整个检查的总超时（秒）
         max_checks: 单轮最多检查的节点数
         reserve: 给其他任务预留的测试额度
@@ -238,7 +243,13 @@ async def check_china_reachability(
     budget = plan_budget(len(pending), remaining, max_checks=max_checks, reserve=reserve) if pending else 0
     print(f"      GlobalPing 剩余额度: {remaining if remaining is not None else '未知'}，"
           f"缓存命中 {cache_hits} 个，本轮新检查 {budget}/{len(pending)} 个")
-    targets = pending[:budget]
+    from core.sampling import network_bucket, select_diverse
+
+    targets = select_diverse(
+        pending, budget,
+        lambda key: (key[1], network_bucket(key[0])),
+        window_mult=None,
+    )
 
     sem = asyncio.Semaphore(CREATE_CONCURRENCY)
     rate_limited = asyncio.Event()
