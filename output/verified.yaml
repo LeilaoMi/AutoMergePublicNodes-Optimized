@@ -3,67 +3,85 @@ allow-lan: false
 mode: rule
 x-insecure-explicit: true
 proxies:
-- name: 🇺🇸 [327.5ms +/-1ms] vless-2245634551
-  server: 172.233.137.94
+- name: '[194.3ms +/-3ms] 🇺🇸US_27|4.0MB/s'
+  server: 216.167.38.175
   port: 443
-  type: vless
-  uuid: 12977668-4261-42cb-b781-46cfa7f91689
+  type: trojan
+  password: dc59711e-f5c9-4c4f-a5e7-502a0c785561
+  sni: 216-167-38-175.sslip.io
   udp: true
-  tls: true
-  servername: itunes.apple.com
-  reality-opts:
-    public-key: iAXj0LmuJ05ItYqh_TMhR8Neydo9yb1gP2LyPds1EBU
-    short-id: 9ff1b261
-    support-x25519mlkem768: true
-  client-fingerprint: chrome
-  network: ws
-  ws-opts:
-    path: /ws
-    headers:
-      Host: itunes.apple.com
-- name: '[291.7ms +/-0ms] US_speednode_0179'
-  server: 172.64.68.89
-  port: 443
+- name: '[371.7ms +/-85ms] 🇺🇸 美国 | USA 2'
+  server: 192.238.239.218
+  port: 8444
+  type: anytls
+  password: 36a06b00fd6590f1
+  sni: www.microsoft.com
+  skip-cert-verify: true
+- name: '[196.0ms +/-1ms] US_speednode_0224'
+  server: 138.199.35.216
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[280.8ms +/-1ms] US_speednode_0170'
-  server: 172.64.69.89
-  port: 443
+- name: '[200.0ms +/-3ms] US_speednode_0195'
+  server: 138.199.35.197
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[564.5ms +/-1ms] 🇺🇸US_35|2.6MB/s|R002-260618'
-  server: 149.102.227.91
-  port: 9443
+- name: '[195.1ms +/-7ms] US_speednode_0251'
+  server: 138.199.35.213
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[515.9ms +/-1ms] 🇺🇸US_32|2.6MB/s'
-  server: 149.88.21.129
-  port: 443
+- name: '[206.9ms +/-1ms] US_speednode_0204'
+  server: 138.199.35.200
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[580.7ms +/-3ms] 🇨🇦CA_1|2.8MB/s|P002-260618'
-  server: 181.215.52.6
-  port: 9443
+- name: '[206.3ms +/-2ms] US_speednode_0205'
+  server: 138.199.35.207
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[322.4ms +/-1ms] US_speednode_0289'
-  server: 3.224.225.34
-  port: 443
+- name: '[212.1ms +/-1ms] US_speednode_0190'
+  server: 138.199.35.202
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[316.1ms +/-29ms] US_speednode_0298'
-  server: 64.98.50.100
-  port: 443
+- name: '[212.4ms +/-2ms] US_speednode_0185'
+  server: 138.199.35.205
+  port: 9002
+  type: http
+  username: 'null'
+  password: 'null'
+  tls: true
+  skip-cert-verify: true
+- name: '[207.3ms +/-7ms] US_speednode_0230'
+  server: 138.199.35.220
+  port: 9002
+  type: http
+  username: 'null'
+  password: 'null'
+  tls: true
+  skip-cert-verify: true
+- name: '[217.6ms +/-1ms] US_speednode_0206'
+  server: 138.199.35.209
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[368.6ms +/-1ms] US_speednode_0279'
+- name: '[210.6ms +/-8ms] US_speednode_0193'
+  server: 138.199.35.204
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[248.6ms +/-10ms] US_speednode_0279'
   server: 162.243.146.243
   port: 443
   type: http
@@ -71,316 +89,283 @@ proxies:
   password: e4b72b531a2d10900519
   tls: true
   skip-cert-verify: true
-- name: '[346.7ms +/-5ms] US_speednode_0191'
+- name: '[380.6ms +/-6ms] 4Kian-b453b27c7a'
+  server: ca-mn-002.superfast-vpn.com
+  port: 31358
+  type: ss
+  cipher: 2022-blake3-aes-256-gcm
+  password: Dy541HxbJNx1Dymsz9Zmz7vFgR8i3o446hD8sxOKdh8=
+  udp: true
+- name: '[567.3ms +/-1ms] 🇳🇱'
+  server: 79.182.39.16
+  port: 443
+  type: vless
+  uuid: cda0862a-0f87-4be9-8ed8-1d0c9e382839
+  udp: true
+  tls: true
+  servername: 15b171g.nl7.h1clayd.click
+  reality-opts:
+    public-key: zbz--PMjcIC4Ggr3j-ibDf0fzXRTj0lM_HzjPJyMkVE
+    short-id: 50a749f0eccb628c
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+  network: grpc
+  grpc-opts:
+    grpc-service-name: 5b79e8a94241
+- name: '[631.0ms +/-15ms] 🇺🇸US_51|1.4MB/s'
+  server: 149.88.21.129
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[333.5ms +/-1ms] US_speednode_0191'
   server: 23.133.176.14
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[360.9ms +/-1ms] US_speednode_0252'
-  server: 138.199.35.218
-  port: 9002
+- name: '[646.3ms +/-6ms] 🇺🇸US_53|2.0MB/s'
+  server: 9420e530-te8ao0-tfnl0i-au6.fmtdc1.sghuawei.com
+  port: 5443
+  type: http
+  username: 1b609740-eec2-11ef-8543-f23c93136cb3
+  password: 1b609740-eec2-11ef-8543-f23c93136cb3
+  tls: true
+- name: '[633.2ms +/-1ms] REALITY|AE🇦🇪'
+  server: 140.225.209.136
+  port: 24443
+  type: vless
+  uuid: 0d9f2665-9672-40a0-9bf8-3c7e551ffe6b
+  udp: true
+  flow: xtls-rprx-vision
+  tls: true
+  servername: cdn.onecloudstream.com
+  reality-opts:
+    public-key: mdU4ieHxAbVj_4zHCvd6GmhC6hVC013GimCkODkY2DU
+    short-id: 630ef6ed156efe69
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+- name: '[645.4ms +/-2ms] @ICV2RAY'
+  server: 48.102.35.157
+  port: 8443
+  type: vless
+  uuid: 1d1eda2e-0bd7-4478-877b-1c5425c6c4dd
+  udp: true
+  flow: xtls-rprx-vision
+  tls: true
+  servername: tradingview.com
+  reality-opts:
+    public-key: yr_opKG6DGTppNDXkk-DhGSYJZXbb9o-caexk2FZO38
+    short-id: 8f3c6e2a1b5d4f09
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+- name: '[575.8ms +/-7ms] 🇯🇵JP_2|1.8MB/s'
+  server: fan.587475.xyz
+  port: 443
   type: http
   tls: true
-  skip-cert-verify: true
-- name: '[381.7ms +/-1ms] US_speednode_0247'
-  server: 138.199.35.196
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[369.8ms +/-2ms] US_speednode_0220'
-  server: 138.199.35.206
-  port: 9002
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: '[608.0ms +/-1ms] 🇳🇱NL_14|1.5MB/s'
-  server: 51.158.243.91
+- name: '[421.3ms +/-13ms] US_speednode_0298'
+  server: 64.98.50.100
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[401.0ms +/-1ms] US_speednode_0207'
-  server: 138.199.35.215
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[373.8ms +/-1ms] US_speednode_0228'
-  server: 138.199.35.199
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[490.8ms +/-2ms] US_speednode_0290'
-  server: 162.217.114.50
+- name: '[458.5ms +/-1ms] US_speednode_0289'
+  server: 3.224.225.34
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[404.9ms +/-1ms] US_speednode_0206'
-  server: 138.199.35.209
-  port: 9002
-  type: http
+- name: '[555.0ms +/-3ms] 4FreeIran-2018b0fe3f'
+  server: 47.87.182.67
+  port: 443
+  type: ss
+  cipher: 2022-blake3-chacha20-poly1305
+  password: qwIky5VjCT9N0Kg0XC2SV/oE4LLmoj2JgA679xSahxI=
+  udp: true
+- name: '[741.5ms +/-5ms] TEHRANARGO@'
+  server: 144.31.179.112
+  port: 2053
+  type: vless
+  uuid: 3be8be9d-5afc-481b-966f-ab683914ce59
+  udp: true
+  flow: xtls-rprx-vision
   tls: true
-  skip-cert-verify: true
-- name: '[364.1ms +/-5ms] US_speednode_0226'
-  server: 138.199.35.198
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[428.4ms +/-1ms] US_speednode_0213'
-  server: 138.199.35.214
-  port: 9002
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: '[380.0ms +/-1ms] US_speednode_0193'
-  server: 138.199.35.204
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[381.1ms +/-2ms] US_speednode_0224'
-  server: 138.199.35.216
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[600.7ms +/-5ms] 🇹🇼TW_1|2.7MB/s'
-  server: twmoon1-cdn-route.couldflare-cdn.com
-  port: 1443
-  type: http
-  username: mrwdfNTD8M79LCukCieldrqZWqs=
-  password: exaxgqkKkd0TAMrCxeonWg==
-  tls: true
-- name: '[764.3ms +/-5ms] 🇺🇸US_31|2.5MB/s|R002-260618'
-  server: 149.22.88.65
+  servername: www.samsung.com
+  reality-opts:
+    public-key: f3Ooz7Yxw4QqQNxddxYG0zOewK8zullgKVTBZxR1a0Y
+    short-id: cc981b746a300649
+    support-x25519mlkem768: true
+  client-fingerprint: chrome
+- name: '[735.6ms +/-5ms] 🇳🇱NL_11|2.6MB/s'
+  server: 149.36.51.129
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[818.7ms +/-1ms] 🇦🇺AU_1|1.7MB/s'
-  server: 103.62.50.130
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[792.6ms +/-46ms] 🇷🇴RO_11|1.6MB/s'
-  server: 193.176.84.25
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[975.5ms +/-5ms] 🇫🇷FR_5|1.5MB/s'
-  server: 87.98.174.157
-  port: 6103
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: '[590.6ms +/-0ms] NL_speednode_0068'
-  server: 84.17.47.126
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[710.0ms +/-205ms] 🇳🇱NL_17|2.9MB/s'
-  server: 5.255.118.82
-  port: 443
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: '[1162.8ms +/-0ms] 🇸🇬SG_5|1.7MB/s'
+- name: '[756.4ms +/-37ms] 🇸🇬SG_2|1.9MB/s'
   server: 149.88.99.209
   port: 9443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[889.9ms +/-194ms] 🇪🇨EC_1|2.4MB/s'
-  server: 38.165.231.71
-  port: 9443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[773.8ms +/-21ms] RO_speednode_0075'
-  server: 193.176.84.35
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[804.7ms +/-2ms] RO_speednode_0090'
-  server: 193.176.84.32
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[831.2ms +/-0ms] SE_speednode_0124'
-  server: 77.221.136.60
-  port: 8443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[796.9ms +/-13ms] RO_speednode_0085'
-  server: 193.176.84.30
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[799.8ms +/-21ms] RO_speednode_0071'
-  server: 193.176.84.23
+- name: '[654.5ms +/-10ms] NL_speednode_0059'
+  server: 84.17.47.146
   port: 9002
   type: http
   username: 'null'
   password: 'null'
   tls: true
   skip-cert-verify: true
-- name: '[841.1ms +/-2ms] RO_speednode_0086'
-  server: 193.176.84.40
-  port: 9002
-  type: http
-  username: 'null'
-  password: 'null'
-  tls: true
-  skip-cert-verify: true
-- name: '[833.7ms +/-5ms] SG_speednode_0137'
-  server: 154.26.139.7
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[833.8ms +/-4ms] SG_speednode_0139'
-  server: 154.26.138.186
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[846.1ms +/-1ms] SG_speednode_0136'
-  server: 154.26.139.14
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[834.2ms +/-7ms] RO_speednode_0111'
-  server: 193.176.84.29
+- name: '[651.7ms +/-7ms] NL_speednode_0061'
+  server: 84.17.47.150
   port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[844.7ms +/-3ms] SG_speednode_0138'
-  server: 154.26.138.236
-  port: 443
+- name: '[681.7ms +/-4ms] FR_speednode_0016'
+  server: 51.159.225.196
+  port: 23856
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[838.7ms +/-11ms] SG_speednode_0130'
-  server: 154.26.139.24
-  port: 443
+- name: '[685.0ms +/-14ms] FR_speednode_0019'
+  server: 51.159.225.197
+  port: 19362
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[853.7ms +/-4ms] SG_speednode_0134'
-  server: 154.26.138.253
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[855.7ms +/-1ms] SG_speednode_0126'
-  server: 154.26.139.29
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[846.3ms +/-3ms] SG_speednode_0131'
-  server: 194.233.73.140
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[845.5ms +/-9ms] SG_speednode_0149'
-  server: 154.26.138.216
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[846.8ms +/-14ms] RO_speednode_0083'
-  server: 193.176.84.38
+- name: '[725.6ms +/-0ms] NL_speednode_0068'
+  server: 84.17.47.126
   port: 9002
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[840.0ms +/-19ms] SG_speednode_0128'
-  server: 154.26.138.241
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[803.0ms +/-43ms] RO_speednode_0093'
-  server: 193.176.84.24
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[861.4ms +/-8ms] RO_speednode_0070'
-  server: 193.176.84.37
-  port: 9002
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[871.3ms +/-3ms] SG_speednode_0146'
-  server: 154.26.138.233
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[860.3ms +/-11ms] SG_speednode_0143'
-  server: 154.26.138.246
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[857.1ms +/-22ms] SG_speednode_0147'
-  server: 154.26.138.249
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[852.6ms +/-38ms] SG_speednode_0142'
-  server: 154.26.138.78
-  port: 443
-  type: http
-  tls: true
-  skip-cert-verify: true
-- name: '[791.8ms +/-113ms] SG_speednode_0129'
+- name: '[712.3ms +/-11ms] SG_speednode_0129'
   server: 185.250.38.135
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[972.3ms +/-8ms] SG_speednode_0141'
+- name: '[1085.1ms +/-15ms] 🇬🇧'
+  server: 201.24.113.15
+  port: 7443
+  type: vless
+  uuid: 69d4ab17-6127-4dd2-a5da-b583f29c1993
+  udp: true
+  tls: true
+  servername: rockdash113.argonaft2.online
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /api
+    headers:
+      Host: rockdash113.argonaft2.online
+- name: '[730.3ms +/-2ms] SG_speednode_0133'
+  server: 154.26.138.166
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[734.8ms +/-0ms] SG_speednode_0132'
+  server: 154.26.138.248
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[737.7ms +/-2ms] SG_speednode_0130'
+  server: 154.26.139.24
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[737.0ms +/-4ms] SG_speednode_0128'
+  server: 154.26.138.241
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[740.9ms +/-2ms] SG_speednode_0144'
+  server: 154.26.138.229
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[755.8ms +/-2ms] SG_speednode_0127'
+  server: 154.26.138.157
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[772.4ms +/-7ms] FR_speednode_0020'
+  server: 82.66.235.221
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[748.6ms +/-14ms] SG_speednode_0136'
+  server: 154.26.139.14
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[762.9ms +/-7ms] SG_speednode_0149'
+  server: 154.26.138.216
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[802.1ms +/-1ms] SG_speednode_0139'
+  server: 154.26.138.186
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[779.3ms +/-7ms] SG_speednode_0142'
+  server: 154.26.138.78
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[830.6ms +/-2ms] RO_speednode_0099'
+  server: 193.176.84.20
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[801.1ms +/-27ms] SG_speednode_0143'
+  server: 154.26.138.246
+  port: 443
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[822.1ms +/-11ms] SG_speednode_0141'
   server: 154.26.138.240
   port: 443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[973.4ms +/-39ms] SG_speednode_0145'
-  server: 154.26.139.27
-  port: 443
+- name: '[887.8ms +/-4ms] SE_speednode_0124'
+  server: 77.221.136.60
+  port: 8443
   type: http
   tls: true
   skip-cert-verify: true
-- name: '[1536.9ms +/-321ms] SG_speednode_0125'
-  server: 185.250.38.137
-  port: 443
+- name: '[882.8ms +/-13ms] RO_speednode_0107'
+  server: 193.176.84.18
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[895.6ms +/-6ms] RO_speednode_0109'
+  server: 193.176.84.22
+  port: 9002
+  type: http
+  tls: true
+  skip-cert-verify: true
+- name: '[868.0ms +/-162ms] RO_speednode_0103'
+  server: 193.176.84.21
+  port: 9002
   type: http
   tls: true
   skip-cert-verify: true
@@ -390,190 +375,170 @@ proxy-groups:
   proxies:
   - ♻️ Auto
   - 其他
-  - 🇺🇸 [327.5ms +/-1ms] vless-2245634551
-  - '[291.7ms +/-0ms] US_speednode_0179'
-  - '[280.8ms +/-1ms] US_speednode_0170'
-  - '[564.5ms +/-1ms] 🇺🇸US_35|2.6MB/s|R002-260618'
-  - '[515.9ms +/-1ms] 🇺🇸US_32|2.6MB/s'
-  - '[580.7ms +/-3ms] 🇨🇦CA_1|2.8MB/s|P002-260618'
-  - '[322.4ms +/-1ms] US_speednode_0289'
-  - '[316.1ms +/-29ms] US_speednode_0298'
-  - '[368.6ms +/-1ms] US_speednode_0279'
-  - '[346.7ms +/-5ms] US_speednode_0191'
-  - '[360.9ms +/-1ms] US_speednode_0252'
-  - '[381.7ms +/-1ms] US_speednode_0247'
-  - '[369.8ms +/-2ms] US_speednode_0220'
-  - '[608.0ms +/-1ms] 🇳🇱NL_14|1.5MB/s'
-  - '[401.0ms +/-1ms] US_speednode_0207'
-  - '[373.8ms +/-1ms] US_speednode_0228'
-  - '[490.8ms +/-2ms] US_speednode_0290'
-  - '[404.9ms +/-1ms] US_speednode_0206'
-  - '[364.1ms +/-5ms] US_speednode_0226'
-  - '[428.4ms +/-1ms] US_speednode_0213'
-  - '[380.0ms +/-1ms] US_speednode_0193'
-  - '[381.1ms +/-2ms] US_speednode_0224'
-  - '[600.7ms +/-5ms] 🇹🇼TW_1|2.7MB/s'
-  - '[764.3ms +/-5ms] 🇺🇸US_31|2.5MB/s|R002-260618'
-  - '[818.7ms +/-1ms] 🇦🇺AU_1|1.7MB/s'
-  - '[792.6ms +/-46ms] 🇷🇴RO_11|1.6MB/s'
-  - '[975.5ms +/-5ms] 🇫🇷FR_5|1.5MB/s'
-  - '[590.6ms +/-0ms] NL_speednode_0068'
-  - '[710.0ms +/-205ms] 🇳🇱NL_17|2.9MB/s'
-  - '[1162.8ms +/-0ms] 🇸🇬SG_5|1.7MB/s'
-  - '[889.9ms +/-194ms] 🇪🇨EC_1|2.4MB/s'
-  - '[773.8ms +/-21ms] RO_speednode_0075'
-  - '[804.7ms +/-2ms] RO_speednode_0090'
-  - '[831.2ms +/-0ms] SE_speednode_0124'
-  - '[796.9ms +/-13ms] RO_speednode_0085'
-  - '[799.8ms +/-21ms] RO_speednode_0071'
-  - '[841.1ms +/-2ms] RO_speednode_0086'
-  - '[833.7ms +/-5ms] SG_speednode_0137'
-  - '[833.8ms +/-4ms] SG_speednode_0139'
-  - '[846.1ms +/-1ms] SG_speednode_0136'
-  - '[834.2ms +/-7ms] RO_speednode_0111'
-  - '[844.7ms +/-3ms] SG_speednode_0138'
-  - '[838.7ms +/-11ms] SG_speednode_0130'
-  - '[853.7ms +/-4ms] SG_speednode_0134'
-  - '[855.7ms +/-1ms] SG_speednode_0126'
-  - '[846.3ms +/-3ms] SG_speednode_0131'
-  - '[845.5ms +/-9ms] SG_speednode_0149'
-  - '[846.8ms +/-14ms] RO_speednode_0083'
-  - '[840.0ms +/-19ms] SG_speednode_0128'
-  - '[803.0ms +/-43ms] RO_speednode_0093'
-  - '[861.4ms +/-8ms] RO_speednode_0070'
-  - '[871.3ms +/-3ms] SG_speednode_0146'
-  - '[860.3ms +/-11ms] SG_speednode_0143'
-  - '[857.1ms +/-22ms] SG_speednode_0147'
-  - '[852.6ms +/-38ms] SG_speednode_0142'
-  - '[791.8ms +/-113ms] SG_speednode_0129'
-  - '[972.3ms +/-8ms] SG_speednode_0141'
-  - '[973.4ms +/-39ms] SG_speednode_0145'
-  - '[1536.9ms +/-321ms] SG_speednode_0125'
+  - '[194.3ms +/-3ms] 🇺🇸US_27|4.0MB/s'
+  - '[371.7ms +/-85ms] 🇺🇸 美国 | USA 2'
+  - '[196.0ms +/-1ms] US_speednode_0224'
+  - '[200.0ms +/-3ms] US_speednode_0195'
+  - '[195.1ms +/-7ms] US_speednode_0251'
+  - '[206.9ms +/-1ms] US_speednode_0204'
+  - '[206.3ms +/-2ms] US_speednode_0205'
+  - '[212.1ms +/-1ms] US_speednode_0190'
+  - '[212.4ms +/-2ms] US_speednode_0185'
+  - '[207.3ms +/-7ms] US_speednode_0230'
+  - '[217.6ms +/-1ms] US_speednode_0206'
+  - '[210.6ms +/-8ms] US_speednode_0193'
+  - '[248.6ms +/-10ms] US_speednode_0279'
+  - '[380.6ms +/-6ms] 4Kian-b453b27c7a'
+  - '[567.3ms +/-1ms] 🇳🇱'
+  - '[631.0ms +/-15ms] 🇺🇸US_51|1.4MB/s'
+  - '[333.5ms +/-1ms] US_speednode_0191'
+  - '[646.3ms +/-6ms] 🇺🇸US_53|2.0MB/s'
+  - '[633.2ms +/-1ms] REALITY|AE🇦🇪'
+  - '[645.4ms +/-2ms] @ICV2RAY'
+  - '[575.8ms +/-7ms] 🇯🇵JP_2|1.8MB/s'
+  - '[421.3ms +/-13ms] US_speednode_0298'
+  - '[458.5ms +/-1ms] US_speednode_0289'
+  - '[555.0ms +/-3ms] 4FreeIran-2018b0fe3f'
+  - '[741.5ms +/-5ms] TEHRANARGO@'
+  - '[735.6ms +/-5ms] 🇳🇱NL_11|2.6MB/s'
+  - '[756.4ms +/-37ms] 🇸🇬SG_2|1.9MB/s'
+  - '[654.5ms +/-10ms] NL_speednode_0059'
+  - '[651.7ms +/-7ms] NL_speednode_0061'
+  - '[681.7ms +/-4ms] FR_speednode_0016'
+  - '[685.0ms +/-14ms] FR_speednode_0019'
+  - '[725.6ms +/-0ms] NL_speednode_0068'
+  - '[712.3ms +/-11ms] SG_speednode_0129'
+  - '[1085.1ms +/-15ms] 🇬🇧'
+  - '[730.3ms +/-2ms] SG_speednode_0133'
+  - '[734.8ms +/-0ms] SG_speednode_0132'
+  - '[737.7ms +/-2ms] SG_speednode_0130'
+  - '[737.0ms +/-4ms] SG_speednode_0128'
+  - '[740.9ms +/-2ms] SG_speednode_0144'
+  - '[755.8ms +/-2ms] SG_speednode_0127'
+  - '[772.4ms +/-7ms] FR_speednode_0020'
+  - '[748.6ms +/-14ms] SG_speednode_0136'
+  - '[762.9ms +/-7ms] SG_speednode_0149'
+  - '[802.1ms +/-1ms] SG_speednode_0139'
+  - '[779.3ms +/-7ms] SG_speednode_0142'
+  - '[830.6ms +/-2ms] RO_speednode_0099'
+  - '[801.1ms +/-27ms] SG_speednode_0143'
+  - '[822.1ms +/-11ms] SG_speednode_0141'
+  - '[887.8ms +/-4ms] SE_speednode_0124'
+  - '[882.8ms +/-13ms] RO_speednode_0107'
+  - '[895.6ms +/-6ms] RO_speednode_0109'
+  - '[868.0ms +/-162ms] RO_speednode_0103'
 - name: ♻️ Auto
   type: url-test
   proxies:
-  - 🇺🇸 [327.5ms +/-1ms] vless-2245634551
-  - '[291.7ms +/-0ms] US_speednode_0179'
-  - '[280.8ms +/-1ms] US_speednode_0170'
-  - '[564.5ms +/-1ms] 🇺🇸US_35|2.6MB/s|R002-260618'
-  - '[515.9ms +/-1ms] 🇺🇸US_32|2.6MB/s'
-  - '[580.7ms +/-3ms] 🇨🇦CA_1|2.8MB/s|P002-260618'
-  - '[322.4ms +/-1ms] US_speednode_0289'
-  - '[316.1ms +/-29ms] US_speednode_0298'
-  - '[368.6ms +/-1ms] US_speednode_0279'
-  - '[346.7ms +/-5ms] US_speednode_0191'
-  - '[360.9ms +/-1ms] US_speednode_0252'
-  - '[381.7ms +/-1ms] US_speednode_0247'
-  - '[369.8ms +/-2ms] US_speednode_0220'
-  - '[608.0ms +/-1ms] 🇳🇱NL_14|1.5MB/s'
-  - '[401.0ms +/-1ms] US_speednode_0207'
-  - '[373.8ms +/-1ms] US_speednode_0228'
-  - '[490.8ms +/-2ms] US_speednode_0290'
-  - '[404.9ms +/-1ms] US_speednode_0206'
-  - '[364.1ms +/-5ms] US_speednode_0226'
-  - '[428.4ms +/-1ms] US_speednode_0213'
-  - '[380.0ms +/-1ms] US_speednode_0193'
-  - '[381.1ms +/-2ms] US_speednode_0224'
-  - '[600.7ms +/-5ms] 🇹🇼TW_1|2.7MB/s'
-  - '[764.3ms +/-5ms] 🇺🇸US_31|2.5MB/s|R002-260618'
-  - '[818.7ms +/-1ms] 🇦🇺AU_1|1.7MB/s'
-  - '[792.6ms +/-46ms] 🇷🇴RO_11|1.6MB/s'
-  - '[975.5ms +/-5ms] 🇫🇷FR_5|1.5MB/s'
-  - '[590.6ms +/-0ms] NL_speednode_0068'
-  - '[710.0ms +/-205ms] 🇳🇱NL_17|2.9MB/s'
-  - '[1162.8ms +/-0ms] 🇸🇬SG_5|1.7MB/s'
-  - '[889.9ms +/-194ms] 🇪🇨EC_1|2.4MB/s'
-  - '[773.8ms +/-21ms] RO_speednode_0075'
-  - '[804.7ms +/-2ms] RO_speednode_0090'
-  - '[831.2ms +/-0ms] SE_speednode_0124'
-  - '[796.9ms +/-13ms] RO_speednode_0085'
-  - '[799.8ms +/-21ms] RO_speednode_0071'
-  - '[841.1ms +/-2ms] RO_speednode_0086'
-  - '[833.7ms +/-5ms] SG_speednode_0137'
-  - '[833.8ms +/-4ms] SG_speednode_0139'
-  - '[846.1ms +/-1ms] SG_speednode_0136'
-  - '[834.2ms +/-7ms] RO_speednode_0111'
-  - '[844.7ms +/-3ms] SG_speednode_0138'
-  - '[838.7ms +/-11ms] SG_speednode_0130'
-  - '[853.7ms +/-4ms] SG_speednode_0134'
-  - '[855.7ms +/-1ms] SG_speednode_0126'
-  - '[846.3ms +/-3ms] SG_speednode_0131'
-  - '[845.5ms +/-9ms] SG_speednode_0149'
-  - '[846.8ms +/-14ms] RO_speednode_0083'
-  - '[840.0ms +/-19ms] SG_speednode_0128'
-  - '[803.0ms +/-43ms] RO_speednode_0093'
-  - '[861.4ms +/-8ms] RO_speednode_0070'
-  - '[871.3ms +/-3ms] SG_speednode_0146'
-  - '[860.3ms +/-11ms] SG_speednode_0143'
-  - '[857.1ms +/-22ms] SG_speednode_0147'
-  - '[852.6ms +/-38ms] SG_speednode_0142'
-  - '[791.8ms +/-113ms] SG_speednode_0129'
-  - '[972.3ms +/-8ms] SG_speednode_0141'
-  - '[973.4ms +/-39ms] SG_speednode_0145'
-  - '[1536.9ms +/-321ms] SG_speednode_0125'
+  - '[194.3ms +/-3ms] 🇺🇸US_27|4.0MB/s'
+  - '[371.7ms +/-85ms] 🇺🇸 美国 | USA 2'
+  - '[196.0ms +/-1ms] US_speednode_0224'
+  - '[200.0ms +/-3ms] US_speednode_0195'
+  - '[195.1ms +/-7ms] US_speednode_0251'
+  - '[206.9ms +/-1ms] US_speednode_0204'
+  - '[206.3ms +/-2ms] US_speednode_0205'
+  - '[212.1ms +/-1ms] US_speednode_0190'
+  - '[212.4ms +/-2ms] US_speednode_0185'
+  - '[207.3ms +/-7ms] US_speednode_0230'
+  - '[217.6ms +/-1ms] US_speednode_0206'
+  - '[210.6ms +/-8ms] US_speednode_0193'
+  - '[248.6ms +/-10ms] US_speednode_0279'
+  - '[380.6ms +/-6ms] 4Kian-b453b27c7a'
+  - '[567.3ms +/-1ms] 🇳🇱'
+  - '[631.0ms +/-15ms] 🇺🇸US_51|1.4MB/s'
+  - '[333.5ms +/-1ms] US_speednode_0191'
+  - '[646.3ms +/-6ms] 🇺🇸US_53|2.0MB/s'
+  - '[633.2ms +/-1ms] REALITY|AE🇦🇪'
+  - '[645.4ms +/-2ms] @ICV2RAY'
+  - '[575.8ms +/-7ms] 🇯🇵JP_2|1.8MB/s'
+  - '[421.3ms +/-13ms] US_speednode_0298'
+  - '[458.5ms +/-1ms] US_speednode_0289'
+  - '[555.0ms +/-3ms] 4FreeIran-2018b0fe3f'
+  - '[741.5ms +/-5ms] TEHRANARGO@'
+  - '[735.6ms +/-5ms] 🇳🇱NL_11|2.6MB/s'
+  - '[756.4ms +/-37ms] 🇸🇬SG_2|1.9MB/s'
+  - '[654.5ms +/-10ms] NL_speednode_0059'
+  - '[651.7ms +/-7ms] NL_speednode_0061'
+  - '[681.7ms +/-4ms] FR_speednode_0016'
+  - '[685.0ms +/-14ms] FR_speednode_0019'
+  - '[725.6ms +/-0ms] NL_speednode_0068'
+  - '[712.3ms +/-11ms] SG_speednode_0129'
+  - '[1085.1ms +/-15ms] 🇬🇧'
+  - '[730.3ms +/-2ms] SG_speednode_0133'
+  - '[734.8ms +/-0ms] SG_speednode_0132'
+  - '[737.7ms +/-2ms] SG_speednode_0130'
+  - '[737.0ms +/-4ms] SG_speednode_0128'
+  - '[740.9ms +/-2ms] SG_speednode_0144'
+  - '[755.8ms +/-2ms] SG_speednode_0127'
+  - '[772.4ms +/-7ms] FR_speednode_0020'
+  - '[748.6ms +/-14ms] SG_speednode_0136'
+  - '[762.9ms +/-7ms] SG_speednode_0149'
+  - '[802.1ms +/-1ms] SG_speednode_0139'
+  - '[779.3ms +/-7ms] SG_speednode_0142'
+  - '[830.6ms +/-2ms] RO_speednode_0099'
+  - '[801.1ms +/-27ms] SG_speednode_0143'
+  - '[822.1ms +/-11ms] SG_speednode_0141'
+  - '[887.8ms +/-4ms] SE_speednode_0124'
+  - '[882.8ms +/-13ms] RO_speednode_0107'
+  - '[895.6ms +/-6ms] RO_speednode_0109'
+  - '[868.0ms +/-162ms] RO_speednode_0103'
   url: https://www.gstatic.com/generate_204
   interval: 600
 - name: 其他
   type: url-test
   proxies:
-  - '[291.7ms +/-0ms] US_speednode_0179'
-  - '[280.8ms +/-1ms] US_speednode_0170'
-  - '[564.5ms +/-1ms] 🇺🇸US_35|2.6MB/s|R002-260618'
-  - '[515.9ms +/-1ms] 🇺🇸US_32|2.6MB/s'
-  - '[580.7ms +/-3ms] 🇨🇦CA_1|2.8MB/s|P002-260618'
-  - '[322.4ms +/-1ms] US_speednode_0289'
-  - '[316.1ms +/-29ms] US_speednode_0298'
-  - '[368.6ms +/-1ms] US_speednode_0279'
-  - '[346.7ms +/-5ms] US_speednode_0191'
-  - '[360.9ms +/-1ms] US_speednode_0252'
-  - '[381.7ms +/-1ms] US_speednode_0247'
-  - '[369.8ms +/-2ms] US_speednode_0220'
-  - '[608.0ms +/-1ms] 🇳🇱NL_14|1.5MB/s'
-  - '[401.0ms +/-1ms] US_speednode_0207'
-  - '[373.8ms +/-1ms] US_speednode_0228'
-  - '[490.8ms +/-2ms] US_speednode_0290'
-  - '[404.9ms +/-1ms] US_speednode_0206'
-  - '[364.1ms +/-5ms] US_speednode_0226'
-  - '[428.4ms +/-1ms] US_speednode_0213'
-  - '[380.0ms +/-1ms] US_speednode_0193'
-  - '[381.1ms +/-2ms] US_speednode_0224'
-  - '[600.7ms +/-5ms] 🇹🇼TW_1|2.7MB/s'
-  - '[764.3ms +/-5ms] 🇺🇸US_31|2.5MB/s|R002-260618'
-  - '[818.7ms +/-1ms] 🇦🇺AU_1|1.7MB/s'
-  - '[792.6ms +/-46ms] 🇷🇴RO_11|1.6MB/s'
-  - '[975.5ms +/-5ms] 🇫🇷FR_5|1.5MB/s'
-  - '[590.6ms +/-0ms] NL_speednode_0068'
-  - '[710.0ms +/-205ms] 🇳🇱NL_17|2.9MB/s'
-  - '[1162.8ms +/-0ms] 🇸🇬SG_5|1.7MB/s'
-  - '[889.9ms +/-194ms] 🇪🇨EC_1|2.4MB/s'
-  - '[773.8ms +/-21ms] RO_speednode_0075'
-  - '[804.7ms +/-2ms] RO_speednode_0090'
-  - '[831.2ms +/-0ms] SE_speednode_0124'
-  - '[796.9ms +/-13ms] RO_speednode_0085'
-  - '[799.8ms +/-21ms] RO_speednode_0071'
-  - '[841.1ms +/-2ms] RO_speednode_0086'
-  - '[833.7ms +/-5ms] SG_speednode_0137'
-  - '[833.8ms +/-4ms] SG_speednode_0139'
-  - '[846.1ms +/-1ms] SG_speednode_0136'
-  - '[834.2ms +/-7ms] RO_speednode_0111'
-  - '[844.7ms +/-3ms] SG_speednode_0138'
-  - '[838.7ms +/-11ms] SG_speednode_0130'
-  - '[853.7ms +/-4ms] SG_speednode_0134'
-  - '[855.7ms +/-1ms] SG_speednode_0126'
-  - '[846.3ms +/-3ms] SG_speednode_0131'
-  - '[845.5ms +/-9ms] SG_speednode_0149'
-  - '[846.8ms +/-14ms] RO_speednode_0083'
-  - '[840.0ms +/-19ms] SG_speednode_0128'
-  - '[803.0ms +/-43ms] RO_speednode_0093'
-  - '[861.4ms +/-8ms] RO_speednode_0070'
-  - '[871.3ms +/-3ms] SG_speednode_0146'
-  - '[860.3ms +/-11ms] SG_speednode_0143'
-  - '[857.1ms +/-22ms] SG_speednode_0147'
-  - '[852.6ms +/-38ms] SG_speednode_0142'
-  - '[791.8ms +/-113ms] SG_speednode_0129'
-  - '[972.3ms +/-8ms] SG_speednode_0141'
-  - '[973.4ms +/-39ms] SG_speednode_0145'
-  - '[1536.9ms +/-321ms] SG_speednode_0125'
+  - '[194.3ms +/-3ms] 🇺🇸US_27|4.0MB/s'
+  - '[371.7ms +/-85ms] 🇺🇸 美国 | USA 2'
+  - '[196.0ms +/-1ms] US_speednode_0224'
+  - '[200.0ms +/-3ms] US_speednode_0195'
+  - '[195.1ms +/-7ms] US_speednode_0251'
+  - '[206.9ms +/-1ms] US_speednode_0204'
+  - '[206.3ms +/-2ms] US_speednode_0205'
+  - '[212.1ms +/-1ms] US_speednode_0190'
+  - '[212.4ms +/-2ms] US_speednode_0185'
+  - '[207.3ms +/-7ms] US_speednode_0230'
+  - '[217.6ms +/-1ms] US_speednode_0206'
+  - '[210.6ms +/-8ms] US_speednode_0193'
+  - '[248.6ms +/-10ms] US_speednode_0279'
+  - '[380.6ms +/-6ms] 4Kian-b453b27c7a'
+  - '[567.3ms +/-1ms] 🇳🇱'
+  - '[631.0ms +/-15ms] 🇺🇸US_51|1.4MB/s'
+  - '[333.5ms +/-1ms] US_speednode_0191'
+  - '[646.3ms +/-6ms] 🇺🇸US_53|2.0MB/s'
+  - '[633.2ms +/-1ms] REALITY|AE🇦🇪'
+  - '[645.4ms +/-2ms] @ICV2RAY'
+  - '[575.8ms +/-7ms] 🇯🇵JP_2|1.8MB/s'
+  - '[421.3ms +/-13ms] US_speednode_0298'
+  - '[458.5ms +/-1ms] US_speednode_0289'
+  - '[555.0ms +/-3ms] 4FreeIran-2018b0fe3f'
+  - '[741.5ms +/-5ms] TEHRANARGO@'
+  - '[735.6ms +/-5ms] 🇳🇱NL_11|2.6MB/s'
+  - '[756.4ms +/-37ms] 🇸🇬SG_2|1.9MB/s'
+  - '[654.5ms +/-10ms] NL_speednode_0059'
+  - '[651.7ms +/-7ms] NL_speednode_0061'
+  - '[681.7ms +/-4ms] FR_speednode_0016'
+  - '[685.0ms +/-14ms] FR_speednode_0019'
+  - '[725.6ms +/-0ms] NL_speednode_0068'
+  - '[712.3ms +/-11ms] SG_speednode_0129'
+  - '[1085.1ms +/-15ms] 🇬🇧'
+  - '[730.3ms +/-2ms] SG_speednode_0133'
+  - '[734.8ms +/-0ms] SG_speednode_0132'
+  - '[737.7ms +/-2ms] SG_speednode_0130'
+  - '[737.0ms +/-4ms] SG_speednode_0128'
+  - '[740.9ms +/-2ms] SG_speednode_0144'
+  - '[755.8ms +/-2ms] SG_speednode_0127'
+  - '[772.4ms +/-7ms] FR_speednode_0020'
+  - '[748.6ms +/-14ms] SG_speednode_0136'
+  - '[762.9ms +/-7ms] SG_speednode_0149'
+  - '[802.1ms +/-1ms] SG_speednode_0139'
+  - '[779.3ms +/-7ms] SG_speednode_0142'
+  - '[830.6ms +/-2ms] RO_speednode_0099'
+  - '[801.1ms +/-27ms] SG_speednode_0143'
+  - '[822.1ms +/-11ms] SG_speednode_0141'
+  - '[887.8ms +/-4ms] SE_speednode_0124'
+  - '[882.8ms +/-13ms] RO_speednode_0107'
+  - '[895.6ms +/-6ms] RO_speednode_0109'
+  - '[868.0ms +/-162ms] RO_speednode_0103'
   url: https://www.gstatic.com/generate_204
   interval: 600
 dns:
